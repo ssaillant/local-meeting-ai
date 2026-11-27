@@ -6,7 +6,8 @@ The recorder is [HushScribe](https://github.com/drcursor/HushScribe) v3.5.0
 clones upstream into `vendor/hushscribe-build`, applies the patch and builds.
 
 The same changes are kept as separate commits on the `local-meeting-ai` branch
-of a HushScribe fork, which is where they are easiest to read:
+of a HushScribe fork, [ssaillant/HushScribe](https://github.com/ssaillant/HushScribe/commits/local-meeting-ai),
+which is where they are easiest to read:
 
 | Commit | What it does | Offered upstream |
 |---|---|---|
