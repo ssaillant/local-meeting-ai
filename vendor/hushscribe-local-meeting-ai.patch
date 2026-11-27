@@ -1,0 +1,823 @@
+diff --git a/HushScribe/Package.swift b/HushScribe/Package.swift
+index 34f313b..e95dce0 100644
+--- a/HushScribe/Package.swift
++++ b/HushScribe/Package.swift
+@@ -10,6 +10,8 @@ let package = Package(
+         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.9.0"),
+         .package(url: "https://github.com/ml-explore/mlx-swift-lm", revision: "7e2b7107be52ffbfe488f3c7987d3f52c1858b4b"),
+         .package(url: "https://github.com/huggingface/swift-transformers.git", from: "1.1.9"),
++        // local-meeting-ai: the Meeting Notes interface (summary, analysis, transcript).
++        .package(path: "../../../app/MeetingNotes"),
+     ],
+     targets: [
+         .executableTarget(
+@@ -21,6 +23,7 @@ let package = Package(
+                 .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                 .product(name: "Tokenizers", package: "swift-transformers"),
+                 .product(name: "Hub", package: "swift-transformers"),
++                .product(name: "MeetingNotesKit", package: "MeetingNotes"),
+             ],
+             path: "Sources/HushScribe",
+             exclude: ["Info.plist", "HushScribe.entitlements", "Assets"]
+diff --git a/HushScribe/Sources/HushScribe/App/HushScribeApp.swift b/HushScribe/Sources/HushScribe/App/HushScribeApp.swift
+index 2fd35da..d0e2fde 100644
+--- a/HushScribe/Sources/HushScribe/App/HushScribeApp.swift
++++ b/HushScribe/Sources/HushScribe/App/HushScribeApp.swift
+@@ -1,5 +1,6 @@
+ import SwiftUI
+ import AppKit
++import MeetingNotesKit
+ 
+ @main
+ struct HushScribeApp: App {
+@@ -11,6 +12,12 @@ struct HushScribeApp: App {
+     @State private var transcriptionEngine: TranscriptionEngine
+ 
+     init() {
++        // local-meeting-ai: `HushScribe --login-item on|off` registers "start at login".
++        if let i = CommandLine.arguments.firstIndex(of: "--login-item"), CommandLine.arguments.count > i + 1 {
++            let err = MeetingNotesUI.setStartAtLogin(CommandLine.arguments[i + 1] == "on")
++            print(err ?? "ok", "- starts at login:", MeetingNotesUI.startsAtLogin)
++            exit(0)
++        }
+         let s = AppSettings()
+         let rs = RecordingState()
+         let mm = MeetingMonitor()
+@@ -80,6 +87,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
+     let statusBarController = StatusBarController()
+     private var windowObserver: Any?
+ 
++    /// local-meeting-ai: opening HushScribe again while it runs (Finder, Spotlight,
++    /// `open -a HushScribe`) brings up the Meeting Notes window.
++    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
++        if UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") {
++            MeetingNotesGlue.shared.show()
++            return false
++        }
++        return true
++    }
++
+     func applicationDidFinishLaunching(_ notification: Notification) {
+         // After first run, app lives in the menu bar — close the main window on launch.
+         let hasCompletedOnboarding = UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
+diff --git a/HushScribe/Sources/HushScribe/App/MeetingNotesGlue.swift b/HushScribe/Sources/HushScribe/App/MeetingNotesGlue.swift
+new file mode 100644
+index 0000000..1f62d8a
+--- /dev/null
++++ b/HushScribe/Sources/HushScribe/App/MeetingNotesGlue.swift
+@@ -0,0 +1,85 @@
++import AppKit
++import Foundation
++import MeetingNotesKit
++import Observation
++
++/// local-meeting-ai: connects HushScribe's recorder to the Meeting Notes window.
++/// The window starts and stops recordings through the same notifications the
++/// status-bar menu uses, and mirrors the recorder's state.
++@MainActor
++final class MeetingNotesGlue {
++    static let shared = MeetingNotesGlue()
++    let bridge = RecorderBridge()
++    private var recordingState: RecordingState?
++    private var engine: TranscriptionEngine?
++    private var store: TranscriptStore?
++    private var lastSpeech = Date()            // when anyone was last heard speaking
++    private var silenceTimer: Timer?
++    /// Stop a recording by itself after this long with no speech on either side.
++    static let silenceLimit: TimeInterval = 60
++
++    func configure(recordingState: RecordingState, engine: TranscriptionEngine, store: TranscriptStore? = nil,
++                   openSettings: @escaping () -> Void) {
++        guard self.recordingState == nil else { return }
++        self.recordingState = recordingState
++        self.engine = engine
++        self.store = store
++        silenceTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
++            Task { @MainActor [weak self] in self?.checkSilence() }
++        }
++        bridge.startCall = { NotificationCenter.default.post(name: .hushscribeStartCallCapture, object: nil) }
++        bridge.stop = { NotificationCenter.default.post(name: .hushscribeStopRecording, object: nil) }
++        bridge.pause = { NotificationCenter.default.post(name: .hushscribePauseRecording, object: nil) }
++        bridge.resume = { NotificationCenter.default.post(name: .hushscribeResumeRecording, object: nil) }
++        bridge.openSettings = openSettings
++        sync()
++        observe()
++    }
++
++    func show() {
++        MeetingNotesUI.show(bridge: bridge)
++    }
++
++    func showNotesSettings() {
++        MeetingNotesUI.showNotesSettings(bridge: bridge)
++    }
++
++    /// A recording left running after the call has ended stops by itself: if nobody has been
++    /// heard on either side for a minute, it is finished exactly as if Stop had been pressed.
++    private func checkSilence() {
++        guard let state = recordingState, state.isRecording, !state.isPaused else { return }
++        if engine?.isSpeechDetected == true { lastSpeech = Date() }
++        if let t = store?.lastUtteranceTimestamp, t > lastSpeech { lastSpeech = t }
++        guard MeetingNotesUI.autoStopOnSilence, Date().timeIntervalSince(lastSpeech) >= Self.silenceLimit else { return }
++        bridge.notice = "The last capture stopped by itself after a minute with no speech."
++        lastSpeech = Date()
++        bridge.stop()
++    }
++
++    private func sync() {
++        let recording = recordingState?.isRecording ?? false
++        if recording && !bridge.isRecording {       // a recording has just started
++            lastSpeech = Date()
++            bridge.notice = nil
++        }
++        if recordingState?.isPaused == true { lastSpeech = Date() }     // a pause is not silence
++        bridge.isRecording = recordingState?.isRecording ?? false
++        bridge.isPaused = recordingState?.isPaused ?? false
++        bridge.status = engine?.assetStatus ?? "Ready"
++        bridge.error = engine?.lastError
++    }
++
++    private func observe() {
++        withObservationTracking {
++            _ = recordingState?.isRecording
++            _ = recordingState?.isPaused
++            _ = engine?.assetStatus
++            _ = engine?.lastError
++        } onChange: { [weak self] in
++            Task { @MainActor [weak self] in
++                self?.sync()
++                self?.observe()
++            }
++        }
++    }
++}
+diff --git a/HushScribe/Sources/HushScribe/App/StatusBarController.swift b/HushScribe/Sources/HushScribe/App/StatusBarController.swift
+index ec12fca..55e3012 100644
+--- a/HushScribe/Sources/HushScribe/App/StatusBarController.swift
++++ b/HushScribe/Sources/HushScribe/App/StatusBarController.swift
+@@ -76,6 +76,17 @@ final class StatusBarController: NSObject, NSMenuDelegate {
+             }
+         }
+ 
++        // local-meeting-ai: hand the recorder to the Meeting Notes window.
++        MeetingNotesGlue.shared.configure(recordingState: recordingState, engine: transcriptionEngine, store: transcriptStore) { [weak self] in
++            self?.openSettingsAction?()
++            NSApp.activate(ignoringOtherApps: true)
++        }
++
++        // `open -a HushScribe --args --open-notes` goes straight to the Meeting Notes window.
++        if CommandLine.arguments.contains("--open-notes") {
++            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { MeetingNotesGlue.shared.show() }
++        }
++
+         observeIcon()
+         observeMode()
+     }
+@@ -179,6 +190,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
+ 
+     @objc private func statusButtonClicked() {
+         guard onboardingComplete else { return }
++        // local-meeting-ai: the menu-bar icon opens the Meeting Notes window, which has the
++        // recording controls on its Home page. Option-click shows the original recorder panel
++        // (level meters, mute, live transcript).
++        if NSApp.currentEvent?.modifierFlags.contains(.option) != true {
++            popover?.performClose(nil)
++            MeetingNotesGlue.shared.show()
++            return
++        }
+         guard let button = statusItem?.button else { return }
+         if let popover, popover.isShown {
+             popover.performClose(nil)
+@@ -246,15 +265,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
+             menu.addItem(makeItem("Start Voice Memo", action: #selector(startVoiceMemo)))
+         } else {
+             if recordingState.isPaused {
+-                menu.addItem(makeItem("Resume Recording", action: #selector(resumeRecording)))
++                menu.addItem(makeItem("Resume Capture", action: #selector(resumeRecording)))
+             } else {
+-                menu.addItem(makeItem("Pause Recording", action: #selector(pauseRecording)))
++                menu.addItem(makeItem("Pause Capture", action: #selector(pauseRecording)))
+             }
+-            menu.addItem(makeItem("Stop Recording", action: #selector(stopRecording)))
++            menu.addItem(makeItem("Stop Capture", action: #selector(stopRecording)))
+         }
+         menu.addItem(.separator())
+ 
+-        let autoItem = makeItem("Auto-record meetings", action: #selector(toggleAutoMeetings))
++        let autoItem = makeItem("Auto-capture meetings", action: #selector(toggleAutoMeetings))
+         autoItem.state = settings.autoMeetingDetect ? .on : .off
+         menu.addItem(autoItem)
+         if settings.autoMeetingDetect && meetingMonitor.isMeetingActive {
+@@ -264,7 +283,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
+         }
+         menu.addItem(.separator())
+ 
+-        menu.addItem(makeItem("Transcript Viewer…", action: #selector(openTranscriptViewer)))
++        menu.addItem(makeItem("HushScribe 2.0…", action: #selector(openTranscriptViewer)))
+         menu.addItem(.separator())
+ 
+         let settingsItem = makeItem("Settings...", action: #selector(openSettingsMenu))
+diff --git a/HushScribe/Sources/HushScribe/Audio/MicCapture.swift b/HushScribe/Sources/HushScribe/Audio/MicCapture.swift
+index b9a692a..c8b5e95 100644
+--- a/HushScribe/Sources/HushScribe/Audio/MicCapture.swift
++++ b/HushScribe/Sources/HushScribe/Audio/MicCapture.swift
+@@ -22,6 +22,24 @@ final class MicCapture: @unchecked Sendable {
+         return AsyncStream { continuation in
+             errorHolder.value = nil
+ 
++            // local-meeting-ai: optional echo cancellation. With it on, macOS removes the Mac's own
++            // speaker output from the microphone signal, so a call or video played aloud is not
++            // transcribed a second time as the person at the microphone.
++            let wantEchoCancel = UserDefaults.standard.bool(forKey: "lmaCancelSpeakerEcho")
++            if wantEchoCancel != self.engine.inputNode.isVoiceProcessingEnabled {
++                do {
++                    try self.engine.inputNode.setVoiceProcessingEnabled(wantEchoCancel)
++                    diagLog("[MIC-VP] voice processing \(wantEchoCancel ? "on" : "off")")
++                } catch {
++                    diagLog("[MIC-VP-FAIL] \(error.localizedDescription)")
++                }
++            }
++            if wantEchoCancel, self.engine.inputNode.isVoiceProcessingEnabled {
++                // Do not turn other apps' sound down while recording.
++                self.engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration =
++                    AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
++            }
++
+             diagLog("[MIC-1] bufferStream called, deviceID=\(String(describing: deviceID))")
+ 
+             // Set input device before accessing inputNode format
+diff --git a/HushScribe/Sources/HushScribe/Audio/SystemAudioCapture.swift b/HushScribe/Sources/HushScribe/Audio/SystemAudioCapture.swift
+index c2fa2a3..4090034 100644
+--- a/HushScribe/Sources/HushScribe/Audio/SystemAudioCapture.swift
++++ b/HushScribe/Sources/HushScribe/Audio/SystemAudioCapture.swift
+@@ -48,10 +48,12 @@ final class SystemAudioCapture: NSObject, @unchecked Sendable, SCStreamDelegate,
+             filter = SCContentFilter(display: display, excludingWindows: [])
+         }
+ 
+-        // Set up audio buffer file for post-session diarization
+-        let bufferURL = FileManager.default.temporaryDirectory.appendingPathComponent("hushscribe_sys_audio_\(UUID().uuidString).wav")
+-        _bufferFilePath.withLock { $0 = bufferURL }
+-        _audioFileWriter.withLock { $0 = nil } // will be created on first audio callback
++        // NO-AUDIO BUILD (local-meeting-ai patch): system audio is never written to
++        // disk. Upstream buffered it to a temp WAV for post-session diarization;
++        // with no buffer file, runPostSessionDiarization() returns nil and the
++        // transcript keeps its live labels.
++        _bufferFilePath.withLock { $0 = nil }
++        _audioFileWriter.withLock { $0 = nil }
+ 
+         let config = SCStreamConfiguration()
+         config.capturesAudio = true
+@@ -139,15 +141,8 @@ final class SystemAudioCapture: NSObject, @unchecked Sendable, SCStreamDelegate,
+             diagLog("[SYS-RAW] #\(count) frames=\(frameCount) sr=\(asbd.mSampleRate) ch=\(asbd.mChannelsPerFrame) rms=\(rms)")
+         }
+ 
+-        // Buffer audio to disk for post-session diarization
+-        let sampleRate = asbd.mSampleRate
+-        _audioFileWriter.withLock { writer in
+-            if writer == nil, let bufferPath = self._bufferFilePath.withLock({ $0 }) {
+-                let wavFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)!
+-                writer = try? AVAudioFile(forWriting: bufferPath, settings: wavFormat.settings)
+-            }
+-            try? writer?.write(from: pcmBuffer)
+-        }
++        // NO-AUDIO BUILD (local-meeting-ai patch): the upstream code wrote every
++        // buffer to a temp WAV here. Removed: audio stays in memory only.
+ 
+         _ = _sysContinuation.withLock { $0?.yield(pcmBuffer) }
+     }
+diff --git a/HushScribe/Sources/HushScribe/Info.plist b/HushScribe/Sources/HushScribe/Info.plist
+index 50a52e8..cb55a60 100644
+--- a/HushScribe/Sources/HushScribe/Info.plist
++++ b/HushScribe/Sources/HushScribe/Info.plist
+@@ -18,6 +18,8 @@
+ 	<string>3.5.0</string>
+ 	<key>CFBundleVersion</key>
+ 	<string>3.5.0</string>
++	<key>LMANoAudioBuild</key>
++	<true/>
+ 	<key>LSApplicationCategoryType</key>
+ 	<string>public.app-category.productivity</string>
+ 	<key>LSMinimumSystemVersion</key>
+diff --git a/HushScribe/Sources/HushScribe/Services/MeetingMonitor.swift b/HushScribe/Sources/HushScribe/Services/MeetingMonitor.swift
+index 40d80e6..af9cf17 100644
+--- a/HushScribe/Sources/HushScribe/Services/MeetingMonitor.swift
++++ b/HushScribe/Sources/HushScribe/Services/MeetingMonitor.swift
+@@ -27,7 +27,64 @@ final class MeetingMonitor {
+         "com.loom.desktop":           "Loom",
+     ]
+ 
+-    /// True when a watched app is running AND the mic is actively in use.
++    // local-meeting-ai: a capture used to start whenever a watched app was merely open and ANY
++    // app used the microphone, so dictating with Slack open started one. It now starts only
++    // when a call app or a web browser is itself using the microphone, which is what a call is.
++
++    /// Apps whose use of the microphone means a call (matched by bundle-ID prefix, so helper
++    /// processes count too).
++    static let callAppPrefixes: [String] = [
++        "us.zoom.xos", "com.microsoft.teams", "com.cisco.webexmeetingsapp", "Cisco-Systems.Spark",
++        "com.tinyspeck.slackmacgap", "com.hnc.Discord", "com.discord", "com.google.meet",
++        "com.apple.FaceTime", "com.apple.avconferenced", "com.apple.TelephonyUtilities",
++        "net.whatsapp.WhatsApp", "org.whispersystems.signal-desktop", "ru.keepcoder.Telegram",
++        "com.skype.skype", "com.loom.desktop",
++    ]
++    /// Web browsers: a meeting in a browser tab (Google Meet, Teams, Zoom on the web).
++    static let browserPrefixes: [String] = [
++        "com.google.Chrome", "com.apple.Safari", "com.apple.WebKit.GPU", "company.thebrowser.Browser",
++        "company.thebrowser.dia", "com.microsoft.edgemac", "org.mozilla.firefox", "com.brave.Browser",
++        "com.operasoftware.Opera", "com.vivaldi.Vivaldi",
++    ]
++
++    /// The bundle ID of a call app or browser that is using the microphone right now, if any.
++    /// Dictation tools, voice assistants and this app itself are not on the lists, so they
++    /// never count.
++    static func callProcessUsingMic() -> String? {
++        var addr = AudioObjectPropertyAddress(
++            mSelector: kAudioHardwarePropertyProcessObjectList,
++            mScope: kAudioObjectPropertyScopeGlobal,
++            mElement: kAudioObjectPropertyElementMain
++        )
++        let system = AudioObjectID(kAudioObjectSystemObject)
++        var size: UInt32 = 0
++        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr, size > 0 else { return nil }
++        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
++        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return nil }
++        for id in ids {
++            var running: UInt32 = 0
++            var rsize = UInt32(MemoryLayout<UInt32>.size)
++            var raddr = AudioObjectPropertyAddress(
++                mSelector: kAudioProcessPropertyIsRunningInput,
++                mScope: kAudioObjectPropertyScopeGlobal,
++                mElement: kAudioObjectPropertyElementMain
++            )
++            guard AudioObjectGetPropertyData(id, &raddr, 0, nil, &rsize, &running) == noErr, running != 0 else { continue }
++            var cf: Unmanaged<CFString>?
++            var bsize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
++            var baddr = AudioObjectPropertyAddress(
++                mSelector: kAudioProcessPropertyBundleID,
++                mScope: kAudioObjectPropertyScopeGlobal,
++                mElement: kAudioObjectPropertyElementMain
++            )
++            guard AudioObjectGetPropertyData(id, &baddr, 0, nil, &bsize, &cf) == noErr,
++                  let bundle = cf?.takeRetainedValue() as String?, !bundle.isEmpty else { continue }
++            if (callAppPrefixes + browserPrefixes).contains(where: { bundle.hasPrefix($0) }) { return bundle }
++        }
++        return nil
++    }
++
++    /// True when a call app or a browser is using the microphone.
+     private(set) var isMeetingActive = false
+ 
+     private weak var settings: AppSettings?
+@@ -42,6 +99,7 @@ final class MeetingMonitor {
+     private var watchedAppRunning = false
+     private var micActive = false
+     private var micDeviceID: AudioDeviceID = 0
++    private var micUser: String?            // the call app or browser that last held the microphone
+ 
+     // Tasks
+     private var pollingTask: Task<Void, Never>?
+@@ -60,7 +118,7 @@ final class MeetingMonitor {
+ 
+         watchedAppRunning = Self.anyWatchedAppRunning()
+         micDeviceID = Self.defaultInputDeviceID()
+-        micActive = micDeviceID != 0 && Self.queryMicRunning(micDeviceID)
++        micActive = Self.callProcessUsingMic() != nil
+ 
+         installAppObservers()
+         startPolling()
+@@ -84,7 +142,9 @@ final class MeetingMonitor {
+         let deviceID = Self.defaultInputDeviceID()
+         if deviceID != micDeviceID { micDeviceID = deviceID }
+ 
+-        let nowActive = deviceID != 0 && Self.queryMicRunning(deviceID)
++        let user = Self.callProcessUsingMic()
++        let nowActive = user != nil
++        if let user { micUser = user }
+         guard nowActive != micActive else { return }
+         micActive = nowActive
+         updateMeetingActive()
+@@ -131,8 +191,7 @@ final class MeetingMonitor {
+         guard let bundleID, Self.watchedApps[bundleID] != nil else { return }
+         watchedAppRunning = Self.anyWatchedAppRunning()
+         updateMeetingActive()
+-        startTask?.cancel()
+-        if bundleID == triggerBundleID { considerStopping() }
++        if let trigger = triggerBundleID, trigger.hasPrefix(bundleID) { considerStopping() }
+     }
+ 
+     // MARK: - Start / stop logic
+@@ -140,22 +199,22 @@ final class MeetingMonitor {
+     private func considerStarting() {
+         guard let settings, let recordingState,
+               settings.autoMeetingDetect,
+-              watchedAppRunning, micActive,
++              micActive,
+               !recordingState.isRecording else { return }
+ 
+-        let delaySecs = settings.meetingDetectDelaySecs
++        // The microphone must stay in use by the call for a few seconds: a quick permission
++        // check or a voice search in a browser tab is not a meeting.
++        let delaySecs = max(8, settings.meetingDetectDelaySecs)
+         startTask?.cancel()
+         startTask = Task {
+             if delaySecs > 0 {
+                 try? await Task.sleep(nanoseconds: UInt64(delaySecs) * 1_000_000_000)
+                 guard !Task.isCancelled else { return }
+                 // Re-check after delay — both signals must still be true.
+-                guard self.watchedAppRunning, self.micActive,
++                guard self.micActive, Self.callProcessUsingMic() != nil,
+                       !(self.recordingState?.isRecording ?? true) else { return }
+             }
+-            self.triggerBundleID = NSWorkspace.shared.runningApplications
+-                .first(where: { Self.watchedApps[$0.bundleIdentifier ?? ""] != nil })?
+-                .bundleIdentifier
++            self.triggerBundleID = self.micUser
+             NotificationCenter.default.post(name: .hushscribeStartCallCapture, object: nil)
+         }
+     }
+@@ -176,7 +235,7 @@ final class MeetingMonitor {
+     }
+ 
+     private func updateMeetingActive() {
+-        isMeetingActive = watchedAppRunning && micActive
++        isMeetingActive = micActive
+     }
+ 
+     // MARK: - CoreAudio helpers
+diff --git a/HushScribe/Sources/HushScribe/Settings/AppSettings.swift b/HushScribe/Sources/HushScribe/Settings/AppSettings.swift
+index f1b6693..867b548 100644
+--- a/HushScribe/Sources/HushScribe/Settings/AppSettings.swift
++++ b/HushScribe/Sources/HushScribe/Settings/AppSettings.swift
+@@ -42,7 +42,9 @@ enum TranscriptionModel: String, CaseIterable {
+ 
+     var displayName: String {
+         switch self {
+-        case .parakeet: return "Parakeet-TDT v3 (Multilingual)"
++        // local-meeting-ai: name the Parakeet version that is actually chosen on Home.
++        case .parakeet: return UserDefaults.standard.bool(forKey: "lmaEnglishOnlySpeechModel")
++            ? "Parakeet-TDT v2 (English)" : "Parakeet-TDT v3 (Multilingual)"
+         case .whisperBase: return "Whisper Base"
+         case .whisperLargeV3: return "Whisper Large v3"
+         case .appleSpeech: return "Apple Speech"
+@@ -64,7 +66,7 @@ enum TranscriptionModel: String, CaseIterable {
+     var settingsDescription: String {
+         switch self {
+         case .parakeet:
+-            return "Parakeet-TDT v3 via FluidAudio. 25 European languages, auto-detected. Runs on Apple Silicon ANE. Fastest option."
++            return "Parakeet-TDT via FluidAudio, in two versions chosen on Home in HushScribe 2.0: v2 for English, v3 for 25 European languages (auto-detected). Runs on Apple Silicon ANE. Fastest option."
+         case .whisperBase:
+             return "OpenAI Whisper Base via WhisperKit. Good for English. Smaller and faster than Large v3."
+         case .whisperLargeV3:
+diff --git a/HushScribe/Sources/HushScribe/Transcription/StreamingTranscriber.swift b/HushScribe/Sources/HushScribe/Transcription/StreamingTranscriber.swift
+index c3209f6..0e1b461 100644
+--- a/HushScribe/Sources/HushScribe/Transcription/StreamingTranscriber.swift
++++ b/HushScribe/Sources/HushScribe/Transcription/StreamingTranscriber.swift
+@@ -42,8 +42,30 @@ final class StreamingTranscriber: @unchecked Sendable {
+ 
+     /// Silero VAD expects chunks of 4096 samples (256ms at 16kHz).
+     private static let vadChunkSize = 4096
+-    /// Flush speech for transcription every ~6 seconds (96,000 samples at 16kHz).
+-    private static let flushInterval = 96_000
++    // Continuous speech used to be flushed every 6 s at a fixed sample count. That cut words
++    // in half and started each piece without context, so words at the joins were lost or
++    // replaced by invented ones.
++    /// During continuous speech, transcribe after at most ~14 s (one recogniser window)...
++    private static let maxSegment = 224_000
++    /// ...cutting at the quietest moment of the last 4 s, so the cut falls between words.
++    private static let splitSearch = 64_000
++    /// Audio kept from just before the detector reports speech (it reports late).
++    private static let preRoll = 8_192
++
++    /// Index at which to cut `samples`: the centre of the quietest 100 ms in its last 4 s.
++    static func quietestSplit(_ samples: [Float]) -> Int {
++        let win = 1_600, hop = 800
++        let start = max(win, samples.count - splitSearch)
++        var best = samples.count, bestEnergy = Float.greatestFiniteMagnitude
++        var i = start
++        while i + win <= samples.count - win {
++            var e: Float = 0
++            for j in i..<(i + win) { e += samples[j] * samples[j] }
++            if e < bestEnergy { bestEnergy = e; best = i + win / 2 }
++            i += hop
++        }
++        return best
++    }
+ 
+     /// Main loop: reads audio buffers, runs VAD, transcribes speech segments.
+     /// - Parameter offsetTracker: optional tracker updated with total 16 kHz samples consumed,
+@@ -55,6 +77,7 @@ final class StreamingTranscriber: @unchecked Sendable {
+         var speechSamples: [Float] = []
+         var vadBuffer: [Float] = []
+         var isSpeaking = false
++        var recent: [Float] = []        // the last moments of non-speech audio (pre-roll)
+         var bufferCount = 0
+         var consecutiveErrors = 0
+         var totalVADSamples = 0
+@@ -96,7 +119,8 @@ final class StreamingTranscriber: @unchecked Sendable {
+                         switch event.kind {
+                         case .speechStart:
+                             isSpeaking = true
+-                            speechSamples.removeAll(keepingCapacity: true)
++                            speechSamples = recent      // keep the onset the detector was late for
++                            recent.removeAll(keepingCapacity: true)
+                             onSpeechStart?()
+                             diagLog("[\(self.speaker.rawValue)] speech start")
+ 
+@@ -118,13 +142,19 @@ final class StreamingTranscriber: @unchecked Sendable {
+                         }
+                     }
+ 
++                    if !isSpeaking {
++                        recent.append(contentsOf: chunk)
++                        if recent.count > Self.preRoll { recent.removeFirst(recent.count - Self.preRoll) }
++                    }
+                     if isSpeaking {
+                         speechSamples.append(contentsOf: chunk)
+ 
+-                        // Flush every ~3s for near-real-time output during continuous speech
+-                        if speechSamples.count >= Self.flushInterval {
+-                            let segment = speechSamples
+-                            speechSamples.removeAll(keepingCapacity: true)
++                        // Long unbroken speech: transcribe up to the quietest recent moment and
++                        // carry the rest into the next piece, so no audio is dropped.
++                        if speechSamples.count >= Self.maxSegment {
++                            let cut = Self.quietestSplit(speechSamples)
++                            let segment = Array(speechSamples[..<cut])
++                            speechSamples = Array(speechSamples[cut...])
+                             if await !transcribeSegment(segment) {
+                                 consecutiveErrors += 1
+                                 if consecutiveErrors > 10 { break outerLoop }
+diff --git a/HushScribe/Sources/HushScribe/Transcription/TranscriptionEngine.swift b/HushScribe/Sources/HushScribe/Transcription/TranscriptionEngine.swift
+index 96acd1a..17875f4 100644
+--- a/HushScribe/Sources/HushScribe/Transcription/TranscriptionEngine.swift
++++ b/HushScribe/Sources/HushScribe/Transcription/TranscriptionEngine.swift
+@@ -1,6 +1,12 @@
+ @preconcurrency import AVFoundation
+ import CoreAudio
+ import FluidAudio
++
++/// local-meeting-ai: the English-only recogniser (Parakeet v2) when it is chosen in the sidebar,
++/// otherwise the multilingual one (v3). Read when the models are loaded, so a change needs a restart.
++var parakeetVersion: AsrModelVersion {
++    UserDefaults.standard.bool(forKey: "lmaEnglishOnlySpeechModel") ? .v2 : .v3
++}
+ import Observation
+ import WhisperKit
+ import os
+@@ -88,6 +94,18 @@ final class TranscriptionEngine {
+ 
+     /// Shared FluidAudio instances
+     private var asrManager: AsrManager?
++    /// local-meeting-ai: which Parakeet is loaded (true = English-only), so a change of the
++    /// choice next to the record button takes effect on the next recording.
++    private var loadedEnglish: Bool?
++
++    private func refreshParakeetChoice() {
++        let english = UserDefaults.standard.bool(forKey: "lmaEnglishOnlySpeechModel")
++        if let loaded = loadedEnglish, loaded != english {
++            diagLog("[ENGINE] speech model choice changed; reloading the recogniser")
++            asrManager = nil
++        }
++        loadedEnglish = english
++    }
+     private var micVadManager: VadManager?
+     private var sysVadManager: VadManager?
+ 
+@@ -111,8 +129,8 @@ final class TranscriptionEngine {
+ 
+     init(transcriptStore: TranscriptStore) {
+         self.transcriptStore = transcriptStore
+-        let cacheDir = AsrModels.defaultCacheDirectory(for: .v3)
+-        self.modelDownloadState = AsrModels.modelsExist(at: cacheDir, version: .v3) ? .ready : .needed
++        let cacheDir = AsrModels.defaultCacheDirectory(for: parakeetVersion)
++        self.modelDownloadState = AsrModels.modelsExist(at: cacheDir, version: parakeetVersion) ? .ready : .needed
+     }
+ 
+     /// Download and cache models without starting a recording session.
+@@ -125,7 +143,7 @@ final class TranscriptionEngine {
+         // Step 1: Download files to disk. This is the only step that determines
+         // whether models are "downloaded" — in-memory loading is a separate concern.
+         do {
+-            try await AsrModels.download(version: .v3, progressHandler: { [weak self] progress in
++            try await AsrModels.download(version: parakeetVersion, progressHandler: { [weak self] progress in
+                 Task { @MainActor [weak self] in
+                     guard let self else { return }
+                     switch progress.phase {
+@@ -153,7 +171,7 @@ final class TranscriptionEngine {
+         // If this fails, files are already on disk — mark ready and let start() retry.
+         diagLog("[ENGINE] models downloaded; loading into memory...")
+         do {
+-            let models = try await AsrModels.loadFromCache(version: .v3)
++            let models = try await AsrModels.loadFromCache(version: parakeetVersion)
+             assetStatus = "Initializing ASR..."
+             let asr = AsrManager(config: .default)
+             try await asr.loadModels(models)
+@@ -180,8 +198,8 @@ final class TranscriptionEngine {
+     func isModelDownloaded(_ model: TranscriptionModel) -> Bool {
+         switch model {
+         case .parakeet:
+-            let cacheDir = AsrModels.defaultCacheDirectory(for: .v3)
+-            return AsrModels.modelsExist(at: cacheDir, version: .v3)
++            let cacheDir = AsrModels.defaultCacheDirectory(for: parakeetVersion)
++            return AsrModels.modelsExist(at: cacheDir, version: parakeetVersion)
+         case .whisperBase, .whisperLargeV3:
+             guard let modelID = model.whisperModelID else { return false }
+             return FileManager.default.fileExists(atPath: Self.whisperCacheURL(for: modelID).path)
+@@ -207,7 +225,7 @@ final class TranscriptionEngine {
+         guard !isRunning else { return }
+         switch model {
+         case .parakeet:
+-            let cacheDir = AsrModels.defaultCacheDirectory(for: .v3)
++            let cacheDir = AsrModels.defaultCacheDirectory(for: parakeetVersion)
+             try? FileManager.default.removeItem(at: cacheDir)
+             asrManager = nil
+             micVadManager = nil
+@@ -351,6 +369,7 @@ final class TranscriptionEngine {
+         } else {
+             // Parakeet path: preserve the original loading order — ASR first, then VAD.
+             // VadManager depends on the FluidAudio model bundle being available.
++            refreshParakeetChoice()
+             if asrManager == nil || micVadManager == nil || sysVadManager == nil {
+                 guard modelDownloadState == .ready else {
+                     lastError = "Models not downloaded. Please download the model first."
+@@ -361,7 +380,7 @@ final class TranscriptionEngine {
+                 assetStatus = "Loading models..."
+                 diagLog("[ENGINE-1] loading FluidAudio ASR models from cache...")
+                 do {
+-                    let models = try await AsrModels.downloadAndLoad(version: .v3)
++                    let models = try await AsrModels.downloadAndLoad(version: parakeetVersion)
+                     assetStatus = "Initializing ASR..."
+                     let asr = AsrManager(config: .default)
+                     try await asr.loadModels(models)
+@@ -833,6 +852,7 @@ final class TranscriptionEngine {
+             }
+         } else {
+             // Parakeet
++            refreshParakeetChoice()
+             if asrManager == nil || micVadManager == nil {
+                 guard modelDownloadState == .ready else {
+                     lastError = "Models not downloaded."
+@@ -840,7 +860,7 @@ final class TranscriptionEngine {
+                 }
+                 assetStatus = "Loading models..."
+                 do {
+-                    let models = try await AsrModels.downloadAndLoad(version: .v3)
++                    let models = try await AsrModels.downloadAndLoad(version: parakeetVersion)
+                     let asr = AsrManager(config: .default)
+                     try await asr.loadModels(models)
+                     asrManager = asr
+diff --git a/HushScribe/Sources/HushScribe/Views/ContentView.swift b/HushScribe/Sources/HushScribe/Views/ContentView.swift
+index 7ef9c29..e248490 100644
+--- a/HushScribe/Sources/HushScribe/Views/ContentView.swift
++++ b/HushScribe/Sources/HushScribe/Views/ContentView.swift
+@@ -180,7 +180,8 @@ struct ContentView: View {
+                 resumeFromMenu()
+             }
+             .onReceive(NotificationCenter.default.publisher(for: .hushscribeOpenSummarize)) { _ in
+-                SummarizeView.openWindow(settings: settings, logger: transcriptLogger)
++                // local-meeting-ai: the Meeting Notes window replaces the built-in Transcript Viewer.
++                MeetingNotesGlue.shared.show()
+             }
+             .onReceive(NotificationCenter.default.publisher(for: .hushscribeShowOnboarding)) { _ in
+                 showOnboarding = true
+@@ -288,8 +289,8 @@ struct ContentView: View {
+ 
+     private var windowToolbar: some View {
+         HStack(spacing: 0) {
+-            toolbarButton(icon: "doc.text.magnifyingglass", label: "Transcripts") {
+-                SummarizeView.openWindow(settings: settings, logger: transcriptLogger)
++            toolbarButton(icon: "text.bubble", label: "Meeting Notes") {
++                MeetingNotesGlue.shared.show()
+                 if settings.mainWindowMode == .attached {
+                     NotificationCenter.default.post(name: .hushscribeClosePopover, object: nil)
+                 }
+@@ -534,7 +535,7 @@ struct ContentView: View {
+                 .truncationMode(.middle)
+             Spacer()
+             Button("Show Transcript") {
+-                SummarizeView.openWindow(for: url, settings: settings, logger: transcriptLogger)
++                MeetingNotesGlue.shared.show()
+             }
+             .font(.system(size: 11))
+             .buttonStyle(.plain)
+diff --git a/HushScribe/Sources/HushScribe/Views/OnboardingView.swift b/HushScribe/Sources/HushScribe/Views/OnboardingView.swift
+index 613019a..29caa4f 100644
+--- a/HushScribe/Sources/HushScribe/Views/OnboardingView.swift
++++ b/HushScribe/Sources/HushScribe/Views/OnboardingView.swift
+@@ -26,8 +26,8 @@ struct OnboardingView: View {
+         ),
+         (
+             "waveform.badge.plus",
+-            "Auto-Record Meetings",
+-            "Enable \"Auto-record meetings\" from the menu bar. HushScribe watches for Zoom, Teams, Slack, and other conferencing apps — recording starts only when a call is actually in progress (mic active), and stops when the call ends. Note: browser-based meetings (e.g. Google Meet or Teams in a web browser) are not detected."
++            "Auto-Capture Meetings",
++            "Enable \"Auto-capture meetings\" from the menu bar. HushScribe watches for Zoom, Teams, Slack, and other conferencing apps — recording starts only when a call is actually in progress (mic active), and stops when the call ends. Note: browser-based meetings (e.g. Google Meet or Teams in a web browser) are not detected."
+         ),
+         (
+             "sparkles",
+@@ -106,7 +106,7 @@ struct OnboardingView: View {
+ 
+                 if currentStep == 2 {
+                     Spacer().frame(height: 16)
+-                    Toggle("Enable auto-record meetings", isOn: $settings.autoMeetingDetect)
++                    Toggle("Enable auto-capture of meetings", isOn: $settings.autoMeetingDetect)
+                         .font(.system(size: 13, weight: .medium))
+                         .toggleStyle(.switch)
+                         .frame(maxWidth: 260)
+@@ -138,7 +138,7 @@ struct OnboardingView: View {
+                         PermissionRow(
+                             icon: "mic",
+                             label: "Microphone",
+-                            reason: "Captures your voice during recording sessions.",
++                            reason: "Captures your voice during capture sessions.",
+                             granted: micGranted,
+                             action: requestMic
+                         )
+diff --git a/HushScribe/Sources/HushScribe/Views/SettingsView.swift b/HushScribe/Sources/HushScribe/Views/SettingsView.swift
+index 6084c4b..c340585 100644
+--- a/HushScribe/Sources/HushScribe/Views/SettingsView.swift
++++ b/HushScribe/Sources/HushScribe/Views/SettingsView.swift
+@@ -13,7 +13,7 @@ struct SettingsView: View {
+                 .tabItem { Label("Main", systemImage: "gearshape") }
+                 .tag(0)
+             RecordingSettingsTab(settings: settings)
+-                .tabItem { Label("Recording", systemImage: "waveform") }
++                .tabItem { Label("Capture", systemImage: "waveform") }
+                 .tag(1)
+             MeetingDetectionSettingsTab(settings: settings)
+                 .tabItem { Label("Meetings", systemImage: "person.2") }
+@@ -116,7 +116,7 @@ private struct RecordingSettingsTab: View {
+                     step: 30
+                 )
+                 .font(.system(size: 12))
+-                Text("Session stops automatically after this much silence. During a recording, click the countdown below the waveform to reset the timer.")
++                Text("The capture stops by itself after this much silence. During a capture, click the countdown below the waveform to reset the timer.")
+                     .font(.system(size: 11))
+                     .foregroundStyle(.secondary)
+             }
+@@ -162,10 +162,10 @@ private struct MeetingDetectionSettingsTab: View {
+ 
+     var body: some View {
+         Form {
+-            Section("Auto-Record") {
+-                Toggle("Auto-record when meeting detected", isOn: $settings.autoMeetingDetect)
++            Section("Auto-Capture") {
++                Toggle("Start capturing by itself when a meeting is detected", isOn: $settings.autoMeetingDetect)
+                     .font(.system(size: 12))
+-                Text("Automatically starts a Call Capture session when Teams, Zoom, Slack, FaceTime, Webex, Discord, or Google Meet is detected. Recording stops after the app quits. Browser-based meetings (e.g. Google Meet or Teams in a web browser) are not supported.")
++                Text("A capture starts by itself when a call app (Zoom, Teams, FaceTime, Slack, Webex, Discord, WhatsApp, Signal and similar) or a web browser has been using the microphone for about 8 seconds, which is what happens in a call or a browser meeting. Dictation tools and other apps using the microphone do not start it, and an app that is merely open does not either. It stops shortly after that app lets go of the microphone. Two limits: a browser tab that uses the microphone for something other than a call will also start it, and a call you join without ever enabling your microphone is not detected. Nothing is ever saved as audio: speech is turned into text as it happens.")
+                     .font(.system(size: 11))
+                     .foregroundStyle(.secondary)
+             }
+@@ -179,7 +179,7 @@ private struct MeetingDetectionSettingsTab: View {
+                 )
+                 .font(.system(size: 12))
+                 .disabled(!settings.autoMeetingDetect)
+-                Text("Seconds to wait after the meeting app launches before recording starts.")
++                Text("Seconds to wait after a meeting is detected before the capture starts.")
+                     .font(.system(size: 11))
+                     .foregroundStyle(.secondary)
+ 
+@@ -191,7 +191,7 @@ private struct MeetingDetectionSettingsTab: View {
+                 )
+                 .font(.system(size: 12))
+                 .disabled(!settings.autoMeetingDetect)
+-                Text("Seconds to wait after the meeting ends before stopping recording. Gives time for any remaining audio to be captured.")
++                Text("Seconds to wait after the meeting ends before the capture stops, so the last words are transcribed.")
+                     .font(.system(size: 11))
+                     .foregroundStyle(.secondary)
+             }
+@@ -212,7 +212,7 @@ private struct ModelsSettingsTab: View {
+         VStack(spacing: 0) {
+             Picker("", selection: $modelSubTab) {
+                 Text("Transcription").tag(0)
+-                Text("AI Summaries").tag(1)
++                Text("Summaries, notes and analysis").tag(1)
+             }
+             .pickerStyle(.segmented)
+             .padding(.horizontal, 16)
+@@ -220,9 +220,23 @@ private struct ModelsSettingsTab: View {
+             .padding(.bottom, 4)
+ 
+             if modelSubTab == 0 {
++                // local-meeting-ai
++                Text("Parakeet comes in two versions, English and multilingual. Choose between them with “Speech model” next to the record button in the HushScribe 2.0 window; each is downloaded the first time it is used.")
++                    .font(.system(size: 11)).foregroundStyle(.secondary)
++                    .fixedSize(horizontal: false, vertical: true)
++                    .padding(.horizontal, 20).padding(.top, 6)
+                 TranscriptionModelsSubTab(settings: settings, engine: engine)
+             } else {
+-                SummaryModelsSubTab(settings: settings, llmEngine: llmEngine)
++                // local-meeting-ai: the built-in summary models are not used by HushScribe 2.0.
++                VStack(alignment: .leading, spacing: 12) {
++                    Text("HushScribe 2.0 writes the summary, notes and analysis with a local model through Ollama (Qwen by default). The older built-in summary options that used to be here are not used.")
++                        .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
++                    Text("Choose the model, the temperature for each tab and the length in Notes settings.")
++                        .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
++                    Button("Open Notes settings…") { MeetingNotesGlue.shared.showNotesSettings() }
++                    Spacer()
++                }
++                .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+             }
+         }
+     }

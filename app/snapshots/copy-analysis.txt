@@ -1,0 +1,111 @@
+# Hybrid Risk Thresholds and Burden of Proof — Analysis
+Wed 18 Nov · 14:02 · 22 min
+
+## How the discussion went
+### Absolute vs. Relative Risk Thresholds
+Speaker 2 argued that fixed absolute thresholds ensure consistency between assessors evaluating the same system, whereas relative thresholds obscure discretion within the choice of baseline [14:02:39 Speaker 2]. In response, Speaker 3 objected that absolute thresholds do not eliminate discretion but merely shift it to the elicitation protocol required to estimate probability and severity, noting that experts must still provide wide intervals regardless of the threshold type [14:03:18 Speaker 3]. Speaker 2 qualified this by asserting that elicitation protocols can be standardized through calibrated experts, documented aggregation rules, and full interval reporting, unlike the definition of a counterfactual baseline which remains difficult to standardize [14:03:52 Speaker 2].
+
+### Definition of Baseline and Marginal Risk
+The discussion distinguished between two definitions of baseline: the world without the system versus the world with the best already available system, noting that these yield very different answers for marginal risk [14:04:20 You]. Speaker 3 argued that marginal risk must be defined as the additional risk over the most capable system already accessible rather than the world without the system, reasoning that using the 'world without' definition makes every capable system appear dangerous and prevents the threshold from discriminating between them [14:04:47 Speaker 3].
+
+### Hybrid Threshold Structure
+Speaker 2 raised an objection regarding the use of a relative baseline, identifying a "ratchet problem" where each release raises the baseline and prevents small cumulative steps from tripping the threshold, even if the total change is significant [14:05:21 Speaker 2]. Speaker 3 proposed a hybrid model as a solution, arguing that while the ratchet problem is a valid objection to relative thresholds, the answer lies in combining a relative marginal risk test with an independent absolute ceiling rather than abandoning marginal risk entirely [14:05:55 Speaker 3]. Speaker 3 further argued that the draft should adopt a hybrid structure where a system fails if it breaches either a relative marginal risk test or an absolute ceiling, reasoning that this combines the discrimination of relative testing with the safety net of an absolute limit [14:06:41 Speaker 3]. Speaker 2 qualified this by stating the hybrid model only works if the absolute ceiling is set independently of current industry practice, reasoning that if the ceiling is calibrated to existing capabilities, it inherits the ratchet problem through the back door [14:07:02 Speaker 2]. Speaker 3 responded that the ceiling must be derived from a societal risk tolerance argument rather than a survey of present capability to ensure it remains independent of current industry practice and avoids the ratchet effect [14:07:35 Speaker 3].
+
+### Burden of Proof and Elicitation Standards
+Speaker 2 argued that the burden of proof should rest on the developer because they hold the internal information required to demonstrate compliance, reasoning that an authority cannot realistically show exceedance without access to the developer's internal evaluations [14:08:37 Speaker 2]. Speaker 3 presented a minority position that a pure developer burden is problematic because wide elicitation intervals make it nearly impossible to demonstrate compliance with confidence, preferring a rebuttable presumption where compliance is presumed if the developer follows the protocol unless the authority shows a specific flaw [14:09:01 Speaker 3]. Speaker 2 objected that a rebuttable presumption is too generous as it rewards following a procedure rather than ensuring actual safety, arguing instead that the developer should bear the burden with an explicit standard of evidence, such as the upper bound of the ninety percent interval being below the ceiling [14:09:40 Speaker 2]. Speaker 3 qualified this by noting that using the upper bound of the ninety percent interval is very conservative given the practical width of elicitation intervals, stating that agreement is contingent on seeing how this standard performs in worked examples [14:10:12 Speaker 3]. The facilitator noted that the question regarding the burden of proof is explicitly parked for future resolution with no immediate agreement [14:10:44 You].
+
+### Mandatory Third-Party Replication
+Speaker 2 took a minority position that third-party replication should be mandatory for every elicitation to prevent developer bias in expert selection, reasoning that without mandatory replication, the developer picks the experts, potentially introducing bias [14:12:10 Speaker 2]. Speaker 3 argued against making replication mandatory for every elicitation due to high costs and the limited pool of qualified experts, suggesting it might lead to experts replicating each other [14:12:36 Speaker 3]. The proposal for mandatory third-party replication of every elicitation was explicitly rejected due to high costs and limited expert pools, with the reasoning that making it mandatory would result in the same small group of experts replicating each other repeatedly [14:12:36 Speaker 3].
+
+### Terminology Definitions
+Speaker 3 argued that three distinct terms must be defined to prevent confusion caused by their current interchangeable usage: "risk tolerance" as the societal acceptable level, "risk ceiling" as the absolute limit derived from tolerance, and "risk threshold" as the operational trigger [14:14:02 Speaker 3]. In response, Speaker 2 qualified this definition by insisting that the risk threshold must be defined so that crossing it occurs before the ceiling is breached with a stated margin, reasoning that otherwise the trigger would fire too late to be useful [14:14:35 Speaker 2]. The recorder subsequently agreed to include these three proposed definitions in the terminology section [14:15:01 You].
+
+### Indicator Type Uncertainty
+The discussion highlighted an unresolved question regarding whether threshold indicators should be capability-based or outcome-based. Speaker 2 noted that capability indicators are measurable early but are loosely connected to harm, whereas outcome indicators are relevant but arrive too late [14:15:01 You ⚠ sentence names Speaker 2 but cites a line spoken by You]. Speaker 3 confirmed that this distinction remains an open question, stating that the group has not resolved it and is unsure if it can be resolved at that moment [14:15:12 Speaker 3].
+
+### Action Items and Deadlines
+The recorder assigned a task to redraft the threshold section with a hybrid structure by next Wednesday [14:16:08 You]. To inform the burden of proof decision, Speaker 3 committed to preparing three worked examples by the twenty-seventh, specifically showing the ninety percent upper bound rule in practice [14:16:33 Speaker 3]. Speaker 2 agreed to write a one-page note on how tolerability bands are derived in nuclear and aviation sectors before the next meeting, reasoning that this is required since the ceiling should come from that kind of argument [14:16:58 Speaker 2].
+
+### Relative Threshold Value
+The recorder sought clarification on whether a ten percent relative threshold was a proposed value or merely an illustration. Speaker 3 confirmed it was just an example and stated that no specific number should be set until the worked examples are reviewed [14:17:24 You ⚠ sentence names Speaker 3 but cites a line spoken by You].
+
+## Main arguments
+- Fixed absolute thresholds ensure that two assessors looking at the same system reach the same verdict, whereas relative thresholds hide discretion in the choice of baseline. [14:02:39 Speaker 2]
+  Absolute values remove the variable of baseline selection, forcing consistency across assessors.
+  “If the threshold is a fixed quantity, say an expected annual harm above a stated level, then two assessors looking at the same system have to reach the same verdict.”
+- Marginal risk must be defined as the additional risk over the most capable system already accessible, rather than the world without the system. [14:04:47 Speaker 3]
+  Using the 'world without' definition makes every capable system look dangerous and prevents the threshold from discriminating between them.
+  “What I mean by marginal risk is the second one: the additional risk a deployment contributes over the most capable system already accessible to the same actors.”
+- The draft should adopt a hybrid structure where a system fails if it breaches either a relative marginal risk test or an absolute ceiling. [14:06:41 Speaker 3]
+  This structure combines the discrimination of relative testing with the safety net of an absolute limit.
+  “Either the marginal contribution exceeds the relative threshold, or the total exceeds the absolute ceiling.”
+  ⚠ the model listed this as a proposal that was not adopted, but the transcript does not show it being rejected or deferred; moved here
+- The burden of proof should rest on the developer because they hold the internal information required to demonstrate compliance. [14:08:37 Speaker 2]
+  An authority cannot realistically show exceedance without access to the developer's internal evaluations.
+  “They hold the information. An authority cannot realistically show exceedance without access to internal evaluations.”
+- Mandatory replication for every elicitation should be resisted due to high costs and the small pool of qualified experts. [14:12:36 Speaker 3]
+  The cost is high and the pool of qualified experts is small, so you would get the same people replicating each other.
+  “I'd resist making replication mandatory for every elicitation. The cost is high and the pool of qualified experts is small”
+
+## Objections
+- Absolute thresholds do not remove discretion; they merely shift it to the elicitation protocol required to estimate probability and severity. [14:03:18 Speaker 3]
+  Experts must still provide wide intervals for probability and severity estimates, which introduces discretion regardless of the threshold type.
+  “To say expected harm exceeds a fixed level you need a probability estimate and a severity estimate, and both of those are elicited from experts with wide intervals.”
+- Using a relative baseline creates a ratchet problem where each release raises the baseline, preventing small cumulative steps from tripping the threshold. [14:05:21 Speaker 2]
+  A sequence of small improvements never triggers the threshold even if the total change is significant.
+  “Each release raises the baseline for the next one, so a sequence of small steps never trips the threshold even if the cumulative change is large.”
+- A rebuttable presumption is too generous as it rewards following a procedure rather than ensuring actual safety. [14:09:40 Speaker 2]
+  The developer should bear the burden with an explicit standard of evidence, such as the upper bound of the ninety percent interval being below the ceiling.
+  “It rewards following a procedure rather than being safe.”
+
+## Qualifications and minority views
+- Elicitation protocols can be standardized through calibrated experts, documented aggregation rules, and full interval reporting, unlike the choice of a counterfactual baseline. [14:03:52 Speaker 2]
+  Standardizing the expert process is feasible, but standardizing the definition of a counterfactual baseline is not.
+  “We can require calibrated experts, a documented aggregation rule, and reporting of the full interval rather than a point estimate.”
+- The hybrid model only works if the absolute ceiling is set independently of current industry practice. [14:07:02 Speaker 2]
+  If the ceiling is calibrated to existing capabilities, it inherits the ratchet problem through the back door.
+  “It only works if the absolute ceiling is set independently of current industry practice.”
+- A pure developer burden is problematic because wide elicitation intervals make it nearly impossible to demonstrate compliance with confidence. [14:09:01 Speaker 3]
+  A rebuttable presumption is preferred where compliance is presumed if the developer follows the protocol, unless the authority shows a specific flaw.
+  “I would prefer a rebuttable presumption: if the developer follows the documented protocol and reports the interval, compliance is presumed unless the authority shows a specific flaw.”
+- Using the upper bound of the ninety percent interval is very conservative given the practical width of elicitation intervals. [14:10:12 Speaker 3]
+  Agreement is contingent on seeing how this standard performs in worked examples.
+  “Using the upper bound of the ninety percent interval would be very conservative given how wide these intervals are in practice.”
+- Third-party replication should be mandatory for every elicitation to prevent developer bias in expert selection. [14:12:10 Speaker 2]
+  Without mandatory replication, the developer picks the experts, potentially introducing bias.
+  “I think we should also require third party replication of every elicitation before a result can be relied on.”
+- Speaker 2 maintains that replication should be mandatory despite the group's decision to park the issue. [14:13:20 Speaker 2]
+  Speaker 2 accepts being in the minority but insists on the necessity of the requirement.
+  “I still think it should be mandatory, but I accept I'm in the minority on that today.”
+- The risk threshold must be defined so that crossing it happens before the ceiling is breached with a stated margin. [14:14:35 Speaker 2]
+  Otherwise the trigger fires too late to be useful.
+  “The only thing I'd add is that the threshold should be defined so that crossing it happens before the ceiling is breached, with a stated margin.”
+
+## Proposed but not adopted
+- The ratchet problem is a valid objection to relative thresholds, but the solution is a hybrid model rather than abandoning marginal risk. [14:05:55 Speaker 3]
+  A hybrid approach keeps a relative test for marginal contribution while adding an absolute ceiling to catch cumulative drift.
+  “My answer is that it argues for a hybrid, not for dropping marginal risk.”
+- Mandatory third-party replication of every elicitation is proposed but rejected due to high costs and limited expert pools. [14:12:36 Speaker 3]
+  Making it mandatory would result in the same small group of experts replicating each other repeatedly.
+  “The cost is high and the pool of qualified experts is small, so you would get the same people replicating each other.”
+- Mandatory replication is noted as not adopted for now, with a possibility of returning to a targeted version later. [14:13:05 You]
+  The recorder suggests noting it as not adopted and coming back to a targeted version.
+  “Could we note mandatory replication as not adopted for now and come back to a targeted version?”
+
+## Terms worth keeping
+- Two distinct definitions of baseline exist: the world without the system versus the world with the best already available system. [14:04:20 You]
+  These definitions yield very different answers for marginal risk.
+  “One is the world without the system at all. The other is the world with the best already available system.”
+- Three distinct terms should be defined: risk tolerance as the societal acceptable level, risk ceiling as the absolute limit derived from tolerance, and risk threshold as the operational trigger. [14:14:02 Speaker 3]
+  Currently these terms are used interchangeably, which confuses readers.
+  “Risk tolerance is the societal level of risk judged acceptable. Risk ceiling is the absolute limit derived from that tolerance. Risk threshold is the operational trigger, expressed in measurable indicators, that tells you when you are approaching the ceiling.”
+  ⚠ citation corrected from 14:13:38 to where the quote actually occurs
+
+## Possibly misheard
+- The transcript contains a garbled phrase 'worked the worked samples come elicit station back' which appears to be a speech recognition error. [14:17:41 Speaker 3]
+  The repetition of 'worked' and the nonsensical phrase 'come elicit station back' suggest an error.
+  “That was just an illustration, not a proposed value. I don't think we should put any number on it until the worked the worked samples come elicit station back.”
+- The phrase “the worked” is repeated back to back, which may indicate a recognition error or a restart in speech. [14:17:41 Speaker 3]
+  “That was just an illustration, not a proposed value. I don't think we should put any number on it until the worked the worked samples come elicit station back.”
+
+Notes written by qwen3.5:9b on this Mac: 31 points verified, 0 claims rejected, 2 references flagged.

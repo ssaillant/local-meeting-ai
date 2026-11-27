@@ -1,0 +1,10 @@
+#!/bin/sh
+# One-command entry point. Uses the system Python 3; no third-party packages.
+SELF="$0"
+while [ -L "$SELF" ]; do
+  T="$(readlink "$SELF")"
+  case "$T" in /*) SELF="$T";; *) SELF="$(dirname "$SELF")/$T";; esac
+done
+HERE="$(cd "$(dirname "$SELF")/.." && pwd)"
+umask 077
+PYTHONDONTWRITEBYTECODE=1 exec /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); del sys.argv[1]; sys.argv[0] = "lma"; from meetingai.cli import main; sys.exit(main())' "$HERE" "$@"

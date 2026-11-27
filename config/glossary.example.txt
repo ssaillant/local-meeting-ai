@@ -1,0 +1,4 @@
+# Words the speech recogniser habitually gets wrong, and what was meant.
+# Copy to <data folder>/config/glossary.txt. One per line:  heard = meant
+pulse training = post-training
+tide water = Tidewater

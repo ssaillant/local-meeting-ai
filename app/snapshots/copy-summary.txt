@@ -1,0 +1,50 @@
+# Hybrid Risk Thresholds and Burden of Proof — Summary
+Wed 18 Nov · 14:02 · 22 min
+
+## Key points
+*   The meeting focused on defining risk thresholds, baselines, and the burden of proof for system safety assessments, specifically debating the trade-offs between absolute and relative risk metrics [14:02:39 Speaker 2].
+*   A key line of argument concerned the "ratchet problem" of relative thresholds, where Speaker 2 argued that cumulative small steps could evade detection, while Speaker 3 countered that a hybrid model combining relative marginal risk tests with an independent absolute ceiling would solve this [14:05:21 Speaker 2; 14:05:55 Speaker 3].
+*   Significant disagreement arose regarding the burden of proof, with Speaker 2 insisting developers must bear the full burden to demonstrate compliance, whereas Speaker 3 proposed a rebuttable presumption to avoid the impracticality of wide elicitation intervals [14:08:37 Speaker 2; 14:09:01 Speaker 3].
+*   The group explicitly rejected mandatory third-party replication for every elicitation due to high costs and the risk of experts replicating each other, though the possibility of a targeted version later remains [14:12:36 Speaker 3].
+*   Decisions were made to adopt a hybrid threshold structure in the draft, define three distinct terms (risk tolerance, risk ceiling, risk threshold), and derive the absolute ceiling from societal risk tolerance rather than current industry capability [14:11:31 Speaker 2; 14:15:01 You].
+*   Action items include redrafting the threshold section by next Wednesday, preparing worked examples of the ninety percent upper bound rule by the twenty-seventh, and writing a note on tolerability bands in nuclear and aviation sectors [14:16:08 You; 14:16:33 Speaker 3; 14:16:58 Speaker 2].
+*   It remains unresolved whether threshold indicators should be capability-based or outcome-based, as the group could not reach a consensus on this distinction [14:15:12 Speaker 3].
+
+## Decisions
+- The ceiling must be derived from a societal risk tolerance argument rather than a survey of present capability. [14:07:35 Speaker 3]
+  This ensures the ceiling remains independent of current industry practice and avoids the ratchet effect.
+  “The ceiling should be derived from a societal risk tolerance argument, something like the tolerability bands used in other safety critical sectors, not from a survey of present capability.”
+- The question regarding the burden of proof is explicitly parked for future resolution with no immediate agreement. [14:10:44 You]
+  The facilitator notes the lack of agreement and records both positions without adopting either.
+  “I suggest we park it and record both positions.”
+- The draft adopts the hybrid structure consisting of a relative marginal risk test plus an independent absolute ceiling. [14:11:31 Speaker 2]
+  Both speakers explicitly agreed to this structure subject to the qualification that the ceiling is independent of current practice.
+  “Yes, I agree to the hybrid, subject to the qualification I gave about the ceiling being independent of current practice.”
+- The draft adopts the hybrid structure and the ceiling is derived independently of current practice. [14:11:49 You]
+  The facilitator confirms the decision based on the explicit agreement from the participants.
+  “Good, so that is decided. The draft adopts the hybrid structure and the ceiling is derived independently of current practice.”
+- Mandatory third-party replication is noted as not adopted for now, with the possibility of returning to a targeted version later. [14:13:05 You]
+  The facilitator agrees with the cost concern and parks the proposal without immediate adoption.
+  “Could we note mandatory replication as not adopted for now and come back to a targeted version?”
+- The recorder agrees to include the three proposed definitions in the terminology section. [14:15:01 You]
+  The recorder states agreement and commits to putting the definitions into the section.
+  “Agreed, and I'll put those three definitions into the terminology section.”
+
+## Action items
+- The recorder will redraft the threshold section with a hybrid structure and circulate it by next Wednesday. (Who: You; By: next Wednesday) [14:16:08 You]
+  The recorder explicitly takes on this task with a specific deadline.
+  “I'll redraft the threshold section with the hybrid structure and circulate it by next Wednesday.”
+- Speaker 3 will prepare three worked examples showing the ninety percent upper bound rule in practice by the twenty-seventh. (Who: Speaker 3; By: the twenty seventh) [14:16:33 Speaker 3]
+  This is done to decide the burden of proof question with numbers in front of us.
+  “I'll prepare three worked examples showing what the ninety percent upper bound rule does in practice, so we can decide the burden of proof question with numbers in front of us. I can have those by the twenty seventh.”
+- Speaker 2 will write up a one-page note on how tolerability bands are derived in nuclear and aviation sectors before the next meeting. (Who: Speaker 2; By: before the next meeting) [14:16:58 Speaker 2]
+  This is required since the ceiling should come from that kind of argument.
+  “And I'll write up a one page note on how the tolerability bands are derived in the nuclear and aviation sectors, since we said the ceiling should come from that kind of argument. No fixed date from me, but before the next meeting.”
+
+## Open questions
+- Whether threshold indicators should be capability-based or outcome-based remains unresolved. [14:15:12 Speaker 3]
+  I don't think we've resolved that and I'm not sure we can today.
+  “There was also the question of whether the indicators for the threshold should be capability based or outcome based. I don't think we've resolved that”
+  ⚠ citation corrected from 14:15:01 to where the quote actually occurs
+
+Notes written by qwen3.5:9b on this Mac.

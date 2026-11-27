@@ -1,0 +1,17 @@
+{
+  "model": "qwen3.5:9b",
+  "benchmark_model": "ministral-3:8b",
+  "context_tokens": 16384,
+  "chunk_tokens": 2200,
+  "chunk_overlap_tokens": 350,
+  "max_output_tokens": 5000,
+  "temperature": 0.2,
+  "think": false,
+  "keep_alive": "5m",
+  "llm_verify": true,
+  "settle_seconds": 20,
+  "manage_server": true,
+  "sandbox_server": true,
+  "min_free_memory_percent": 15,
+  "retention_days": null
+}

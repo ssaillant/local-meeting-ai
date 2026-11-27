@@ -1,0 +1,30 @@
+# Never commit meeting content. Data lives in ~/LocalMeetingAI, outside this repo.
+__pycache__/
+*.pyc
+.DS_Store
+/transcripts/
+/notes/
+/originals/
+/state/
+/logs/
+*.wav
+*.m4a
+*.mp3
+*.mp4
+*.jsonl
+# Third-party source, build products and app backups
+/vendor/hushscribe-src/
+/vendor/dist/
+/vendor/*.app/
+/vendor/build.log
+/vendor/mlx.metallib
+/app/MeetingNotes/.build/
+/app/build/
+/app/demo-data/
+/app/demo-run.log
+/vendor/.signing-keychain-pass
+# Upstream binaries and build copies are never redistributed from here
+/vendor/*.zip
+/vendor/hushscribe-build/
+# Local tooling
+/.claude/
