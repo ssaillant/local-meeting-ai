@@ -235,6 +235,8 @@ struct Timing: Codable {
     let speakers: [Voice]
     let parts: [Part]
     let pauses: [Pause]
+    /// True when the recorder measured each piece of speech; otherwise the times are estimates.
+    var exact: Bool? = nil
 }
 
 struct Check: Codable, Hashable {
@@ -266,4 +268,38 @@ struct Info: Codable {
     let auto_record: Bool
     let capture: String
     let verify: [Check]
+}
+
+/// The index of subjects across meetings: under each heading, what each meeting said about it.
+struct SubjectIndex: Codable {
+    struct Point: Codable, Hashable {
+        let kind: String
+        let text: String
+        let ts: String?
+        let speaker: String?
+        let owner: String?
+        let due: String?
+    }
+    struct Topic: Codable, Hashable {
+        let title: String
+        let ts: String
+        let summary: String
+        let points: [Point]
+    }
+    struct Entry: Codable, Hashable {
+        let meeting: String
+        let sha: String
+        let date: String
+        let topics: [Topic]
+    }
+    struct Subject: Codable, Hashable, Identifiable {
+        let name: String
+        let meetings: Int
+        let see_also: [String]
+        let entries: [Entry]
+        var id: String { name }
+    }
+    let indexed: Int
+    let pending: Int
+    let subjects: [Subject]
 }

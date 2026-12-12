@@ -51,6 +51,19 @@ enum Snapshot {
             save(home(rec, past: true), "1-home-recording-dark", width: 1120, dir: outDir, dark: true)
             save(VStack(alignment: .leading, spacing: 6) { ForEach(lib.meetings) { MeetingRow(m: $0) } },
                  "2-meeting-list", width: 290, dir: outDir)
+            // The Subjects page, when the data folder has an index.
+            if let index = Engine.json(SubjectIndex.self, ["index-json"]), let first = index.subjects.first {
+                state.subjects = index
+                save(VStack(alignment: .leading, spacing: 0) {
+                    SubjectsHeader(filter: .constant("")).padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
+                    Divider()
+                    HStack(alignment: .top, spacing: 0) {
+                        SubjectList(subjects: index.subjects, chosen: first.name) { _ in }.padding(10).frame(width: 250)
+                        Divider()
+                        SubjectDetail(subject: first, choose: { _ in }, open: { _, _ in }).padding(22).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }.environmentObject(state), "9-subjects", width: 980, dir: outDir)
+            }
             // The Timing tab, from made-up numbers: a rehearsal and a meeting.
             let talk = Timing(length: 1012, speaking: 931, words: 2310, wpm: 149, solo: true,
                               speakers: [.init(label: "You", seconds: 931, words: 2310, wpm: 149, share: 100)],

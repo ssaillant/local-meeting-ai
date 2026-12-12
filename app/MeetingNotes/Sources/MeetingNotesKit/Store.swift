@@ -6,8 +6,15 @@ import SwiftUI
 enum Page: String, CaseIterable, Identifiable {
     case home = "Home"
     case meetings = "Meetings"
+    case subjects = "Subjects"
     var id: String { rawValue }
-    var icon: String { self == .home ? "square.grid.2x2" : "person.2" }
+    var icon: String {
+        switch self {
+        case .home: return "square.grid.2x2"
+        case .meetings: return "person.2"
+        case .subjects: return "books.vertical"
+        }
+    }
 }
 
 enum Tab: String, CaseIterable, Identifiable {
@@ -52,6 +59,10 @@ final class AppState: ObservableObject {
     @Published var notesModel: String?          // which model's notes are shown (nil = the default model's)
     @Published var tab: Tab = .summary
     @Published var jumpTo: String?              // timestamp to highlight in the transcript
+    var pendingCite: String?                    // moment to jump to once the meeting has loaded
+    @Published var subjects: SubjectIndex?      // the index of subjects across meetings
+    @Published var subjectsUpdating = false
+    @Published var subjectsMessage: String?
     @Published var job: RunningJob?
     @Published var queue: [QueuedJob] = []
     @Published var showGlossary = false
@@ -163,6 +174,7 @@ final class AppState: ObservableObject {
                     self.detail = d
                     self.detailLoading = false
                     if d?.notes == nil && self.tab.isNotes { self.tab = .summary }
+                    if let ts = self.pendingCite { self.pendingCite = nil; self.cite(ts) }
                 }
             }
         }
@@ -389,6 +401,42 @@ final class AppState: ObservableObject {
                 self.privacyRunning = false
             }
         }
+    }
+
+    /// Open the meeting with this content hash at a moment of its transcript (from the subject index).
+    func open(sha: String, at ts: String) {
+        guard let m = meetings.first(where: { $0.sha256 == sha }) else {
+            lastError = "That meeting's transcript is no longer in the library."
+            return
+        }
+        page = .meetings
+        if selection == m.path, detail != nil { cite(ts); return }
+        pendingCite = ts
+        select(m.path)
+    }
+
+    /// The index of subjects across meetings, as it stands (no model is used).
+    func loadSubjects() {
+        work.async {
+            let doc = Engine.json(SubjectIndex.self, ["index-json"])
+            DispatchQueue.main.async { self.subjects = doc }
+        }
+    }
+
+    /// File the meetings that are not in the index yet. One model runs at a time, so this
+    /// waits its turn like notes do: if something else is running it says so.
+    func updateSubjects() {
+        guard !subjectsUpdating else { return }
+        subjectsUpdating = true
+        subjectsMessage = nil
+        var last = ""
+        let started = Engine.run(["index"], onLine: { last = $0 }, onExit: { code in
+            self.subjectsUpdating = false
+            self.subjectsMessage = code == 0 ? nil
+                : (code == 3 ? "Notes are being written now. Try again when they are finished." : (last.isEmpty ? "Could not update the index." : last))
+            self.loadSubjects()
+        })
+        if started == nil { subjectsUpdating = false; subjectsMessage = "Could not start the update." }
     }
 
     /// Open a meeting in the Meetings page.

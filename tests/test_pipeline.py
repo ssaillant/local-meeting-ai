@@ -6,6 +6,7 @@ unavailability, permissions, log hygiene and offline (loopback-only) operation.
 """
 import contextlib
 import io
+import json
 import os
 import re
 import shutil
@@ -75,6 +76,71 @@ class Base(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             code = cli.main(list(argv))
         return code, buf.getvalue()
+
+
+class SubjectIndex(Base):
+    """The index of subjects across meetings is built from verified notes; the model only names headings."""
+
+    def two_meetings(self):
+        from meetingai import syntopicon
+        other = synthetic.write(self.cfg.transcripts / "2026-11-19 09-00-00 Call Recording.md",
+                                synthetic.make(n_utterances=30, start=9 * 3600))
+        for src in (self.src, other):
+            self.pipe().process(src)
+        return syntopicon, other
+
+    def test_index_lists_verified_points_under_shared_headings(self):
+        syntopicon, _ = self.two_meetings()
+        client = ollama.OllamaClient(self.cfg)
+        done, total = syntopicon.update(self.cfg, client)
+        self.assertEqual((done, total), (2, 2))
+        doc = json.loads((self.data / "index" / "syntopicon.json").read_text())
+        names = [s["name"] for s in doc["subjects"]]
+        # The fake model also offers a speaker label and an over-long phrase: both are refused.
+        self.assertEqual(names, ["Shared matter"])
+        subject = doc["subjects"][0]
+        self.assertEqual(subject["meetings"], 2)
+        notes = {n["source_sha256"]: n for n in syntopicon.meetings(self.cfg)}
+        for entry in subject["entries"]:
+            n = notes[entry["sha"]]
+            self.assertEqual([t["title"] for t in entry["topics"]], [t["title"] for t in n["topics"]])
+            said = {i["statement"] for i in n["items"]}
+            points = [p for t in entry["topics"] for p in t["points"]]
+            self.assertTrue(points)
+            for p in points:                      # nothing in the index that is not a verified point
+                self.assertIn(p["text"], said)
+                self.assertRegex(p["ts"], r"^\d{2}:\d{2}:\d{2}$")
+        self.assertFalse(any(FAKE_DECISION in json.dumps(doc) for _ in [0]))
+        md = self.data / "index" / "syntopicon.md"
+        self.assertIn("## Shared matter", md.read_text())
+        for f in (md, self.data / "index" / "syntopicon.json", self.data / "state" / "syntopicon.json"):
+            self.assertEqual(f.stat().st_mode & 0o777, 0o600)
+        # A second run has nothing to file and does not call the model.
+        before = self.fake.index_calls
+        self.assertEqual(syntopicon.update(self.cfg, client), (0, 2))
+        self.assertEqual(self.fake.index_calls, before)
+
+    def test_deleted_notes_leave_the_index(self):
+        syntopicon, other = self.two_meetings()
+        syntopicon.update(self.cfg, ollama.OllamaClient(self.cfg))
+        sha = sha256_file(other)
+        for f in list(self.cfg.notes.glob("2026-11-19*")):
+            f.unlink()
+        code, _ = self.run_cli("forget-json", sha)
+        self.assertEqual(code, 0)
+        doc = json.loads((self.data / "index" / "syntopicon.json").read_text())
+        self.assertEqual(doc["indexed"], 1)
+        self.assertEqual([e["sha"] for s in doc["subjects"] for e in s["entries"]], [sha256_file(self.src)])
+        self.assertNotIn(sha, (self.data / "state" / "syntopicon.json").read_text())
+
+    def test_notes_made_from_the_command_line_are_filed_automatically(self):
+        code, out = self.run_cli("process", str(self.src))
+        self.assertEqual(code, 0)
+        self.assertIn("filed in the subject index", out)
+        code, out = self.run_cli("index")
+        self.assertIn("up to date: 1 meeting", out)
+        code, out = self.run_cli("index-json")
+        self.assertEqual(json.loads(out)["pending"], 0)
 
 
 class EndToEnd(Base):

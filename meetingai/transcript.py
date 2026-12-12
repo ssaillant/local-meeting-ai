@@ -29,7 +29,10 @@ from typing import Dict, List, Optional, Tuple
 
 # Two header styles exist: "**You** (10:00:03)" in files HushScribe writes while
 # recording, and "**You** `10:00:03`" in its Transcript Viewer's Markdown export.
-HEADER_RE = re.compile(r"^\*\*(?P<speaker>[^*\n]+)\*\* (?:\((?P<ts>\d{2}:\d{2}:\d{2})\)|`(?P<ts2>\d{2}:\d{2}:\d{2})`)\s*$")
+# The patched recorder adds, hidden in a comment, the exact start of the speech (seconds from the
+# start of the capture) and its length: "**You** (10:00:03) <!--t 1.84 2.31-->".
+HEADER_RE = re.compile(r"^\*\*(?P<speaker>[^*\n]+)\*\* (?:\((?P<ts>\d{2}:\d{2}:\d{2})\)|`(?P<ts2>\d{2}:\d{2}:\d{2})`)"
+                       r"(?:\s*<!--t (?P<start>\d+(?:\.\d+)?) (?P<dur>\d+(?:\.\d+)?)-->)?\s*$")
 FM_KV_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")
 TERMINAL_PUNCT = (".", "?", "!", "…", '"', "”", ")", "]")
 
@@ -45,6 +48,8 @@ class Utterance:
     ts: str          # clock time HH:MM:SS exactly as written in the transcript
     seconds: int     # monotonic seconds (handles a call crossing midnight)
     text: str
+    start: Optional[float] = None   # exact start of the speech, seconds from the start of the capture
+    dur: Optional[float] = None     # exact length of the speech in seconds
 
     def line(self) -> str:
         return "[%s] %s: %s" % (self.ts, self.speaker, self.text)
@@ -158,7 +163,9 @@ def parse_text(text: str, path: Optional[Path] = None) -> Transcript:
                 day_offset += 86400  # crossed midnight
             prev_raw = raw
             cur = {"speaker": m.group("speaker").strip(), "ts": ts,
-                   "seconds": raw + day_offset, "lines": []}
+                   "seconds": raw + day_offset, "lines": [],
+                   "start": float(m.group("start")) if m.group("start") else None,
+                   "dur": float(m.group("dur")) if m.group("dur") else None}
         elif cur is not None:
             cur["lines"].append(l)
         elif l.strip() and not l.startswith("#") and l.strip() != "---":
@@ -173,7 +180,8 @@ def parse_text(text: str, path: Optional[Path] = None) -> Transcript:
         if not body:
             empty += 1
             continue
-        out.append(Utterance(len(out), u["speaker"], u["ts"], u["seconds"], body))  # type: ignore[index]
+        out.append(Utterance(len(out), u["speaker"], u["ts"], u["seconds"], body,  # type: ignore[index]
+                             u["start"], u["dur"]))  # type: ignore[index]
     if not out:
         raise InvalidTranscript("transcript contains no utterances")
 

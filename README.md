@@ -121,6 +121,7 @@ lma notes 1
 | Verify local-only configuration | `lma verify` |
 | Inspect current processing status | `lma status` |
 | Process transcripts as they finish (foreground, Ctrl-C stops) | `lma watch` |
+| File meetings under subjects and write the index across meetings | `lma index` (`--rebuild` files everything again) |
 | Review leftover HushScribe temp audio and session records | `lma cleanup-temp` |
 | Review files past the retention period | `lma retention --days 180` |
 | Show configuration | `lma config` |
@@ -193,6 +194,7 @@ because they require a verbatim quote and a second check.
 ├── voice-memos/             HushScribe voice memos (not processed)
 ├── notes/                   <transcript name>.notes.<model>.md
 ├── originals/               read-only byte-identical copy of each processed transcript
+├── index/                   syntopicon.md and .json: subjects across meetings, rebuilt from the notes
 ├── state/                   jobs.json (what was processed) and work/ (resumable intermediate analyses)
 ├── logs/lma.log             hashes, counts and timings only; no content, no file names
 └── config/                  config.json and your copies of the privacy templates
@@ -309,6 +311,11 @@ mistakes, mostly on turns of a few seconds, and has only been tested on computer
 open the Timing tab: total length, pace in words a minute, the length of each part between
 pauses of four seconds or more, and how far over or under your slot you were. For meetings the
 same tab shows how long each person spoke. No notes need to be generated for it.
+Captures made since 2026-12-12 are measured: the recorder writes, hidden in each transcript line,
+when the speech began and how long it lasted (`<!--t 12.34 8.60-->`: seconds from the start of the
+capture, then length), found from the loudness of the sound before it is discarded. The tab says
+"Measured by the recorder" for these. Older transcripts only have a clock time per line, so their
+figures are estimates good to a few seconds, and the tab says so.
 
 HushScribe limitations that affect transcripts (from its documentation):
 browser-based calls are not auto-detected (irrelevant with auto-record off; Call
@@ -421,3 +428,28 @@ Each has its own prompt and can be generated again on its own (`lma rewrite --pa
 Recorder: the speech model (English Parakeet v2 or multilingual Parakeet v3) is chosen next to the
 record button and applies to the next recording; a recording stops by itself after one minute
 without speech (sidebar option).
+
+## Subjects across meetings (2026-12-12)
+
+The Subjects page (sidebar) and `~/LocalMeetingAI/index/syntopicon.md` list, under each subject
+heading, what every meeting said about it: the topics filed there and their verified points
+(decisions, actions, deadlines, open questions, objections and so on), each with the time it was
+said. In the app a time opens that meeting's transcript at that line; "See also" links headings
+that were filed on the same topics.
+
+- **What the model does.** One small job per meeting: it files that meeting's topics under short
+  headings and is told to reuse existing headings. It sees topic titles, summaries and a few
+  verified points, never the transcript. Headings that are a speaker label, the meeting's own
+  title or longer than six words are refused.
+- **What it does not do.** Nothing under a heading is written by the model here. It is copied
+  from the notes that already passed verification, so the index cannot contain a point the notes
+  do not.
+- **When.** New notes are filed as soon as they are written (`"index_subjects": false` in the
+  config turns that off). Meetings that already had notes are filed with the button on the
+  Subjects page or `lma index`; it takes a few seconds per meeting.
+- **Deleting.** The index is rebuilt from the notes that exist. A meeting moved to the Trash, or
+  removed by `lma retention`, leaves the index.
+- **Limits.** The headings are a model's judgement: a topic can be filed under a heading you
+  would not choose, and two meetings can get near-duplicate headings ("Budget", "Budgets").
+  `lma index --rebuild` files everything again in date order, which usually merges them. Not
+  yet run on real meetings.

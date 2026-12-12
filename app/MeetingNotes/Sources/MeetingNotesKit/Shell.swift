@@ -93,6 +93,7 @@ struct ShellView: View {
                 switch state.page {
                 case .home: HomePage(bridge: bridge)
                 case .meetings: MeetingsPage()
+                case .subjects: SubjectsPage()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -52,6 +52,8 @@ DEFAULTS: Dict[str, Any] = {
     # Give each meeting a descriptive title and rename HushScribe's generically
     # named transcript ("... Call Recording.md") to match. Content is never changed.
     "rename_transcripts": True,
+    # After notes are written, file the meeting in the index of subjects across meetings.
+    "index_subjects": True,
 }
 
 LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}

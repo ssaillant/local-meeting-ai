@@ -84,7 +84,9 @@ struct TimingContent: View {
                     }
                 }
             }
-            Text("Worked out from the transcript’s clock times; no audio is kept. Totals are close; single parts and pauses are good to a few seconds.")
+            Text(timing.exact == true
+                 ? "Measured by the recorder from the first to the last word of each piece of speech; no audio is kept."
+                 : "Worked out from the transcript’s clock times; no audio is kept. Totals are close; single parts and pauses are good to a few seconds. New captures are measured exactly.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -122,6 +124,7 @@ extension Export {
             out += "\n| Speaker | Time | Share | Words | Pace |\n|---|---|---|---|---|\n"
             for s in t.speakers { out += "| \(s.label) | \(c(s.seconds)) | \(s.share)% | \(s.words) | \(s.wpm) wpm |\n" }
         }
-        return out + "\nTimes come from the transcript's clock times and are good to a few seconds.\n"
+        return out + (t.exact == true ? "\nTimes were measured by the recorder.\n"
+                                      : "\nTimes come from the transcript's clock times and are good to a few seconds.\n")
     }
 }

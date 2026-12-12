@@ -452,6 +452,36 @@ class Timing(unittest.TestCase):
         self.assertAlmostEqual(r["pauses"][0]["seconds"], 20, delta=4)
         self.assertEqual(r["words"], 12 * 30)
 
+    def test_exact_times_from_the_recorder_are_used_as_they_are(self):
+        from meetingai import timing
+        # Three parts of 41.5 s, 30.25 s and 20 s of speech with silences of 12.5 s and 6 s. The
+        # clock times in brackets are deliberately useless (all the same second).
+        body = synthetic.HEADER.format(hhmm="10:00", duration="03:00")
+        t, spans = 2.0, []
+        for pieces, wait in (((10.0, 11.5, 20.0), 12.5), ((15.25, 15.0), 6.0), ((20.0,), 0)):
+            first = t
+            for d in pieces:
+                body += "**You** (10:00:00) <!--t %.2f %.2f-->\n%s\n\n" % (t, d, " ".join(["harbour"] * int(d * 2.5)))
+                t += d + 0.4            # a breath between pieces
+            spans.append(t - 0.4 - first)
+            t += wait - 0.4
+        tr = transcript.parse_text(body)
+        self.assertEqual((tr.utterances[0].start, tr.utterances[0].dur), (2.0, 10.0))
+        r = timing.measure(tr)
+        self.assertTrue(r["exact"])
+        self.assertTrue(r["solo"])
+        self.assertEqual([p["seconds"] for p in r["parts"]], [int(round(x)) for x in spans])
+        self.assertEqual([p["seconds"] for p in r["pauses"]], [12, 6])     # 12.5 rounds to even
+        self.assertEqual(r["speaking"], int(round(10 + 11.5 + 20 + 15.25 + 15 + 20)))
+        self.assertAlmostEqual(r["parts"][0]["wpm"], 150, delta=2)      # word counts are whole numbers
+
+    def test_a_transcript_with_some_times_missing_is_estimated(self):
+        from meetingai import timing
+        body = synthetic.HEADER.format(hhmm="10:00", duration="01:00")
+        body += "**You** (10:00:12) <!--t 2.00 10.00-->\n%s\n\n" % " ".join(["harbour"] * 30)
+        body += "**You** (10:00:24)\n%s\n\n" % " ".join(["harbour"] * 30)
+        self.assertFalse(timing.measure(transcript.parse_text(body))["exact"])
+
     def test_meeting_gives_shares_not_parts(self):
         from meetingai import timing
         # Each speaker has words of their own, so nothing is taken for loudspeaker echo.

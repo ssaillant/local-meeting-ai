@@ -1,9 +1,11 @@
 """How long things took: speaking time and pace per speaker, and, for a capture in which one
 person does nearly all the talking (a talk rehearsal), the time of each part between pauses.
 
-Everything is worked out from the transcript's clock times; no audio is involved. A piece's time
-is the moment it finished, to the second, so starts and pauses are estimates, good to a few
-seconds. Totals over a whole talk are close; a single short part can be off by several seconds.
+No audio is involved. Transcripts made by the patched recorder since 2026-12-12 carry, for each
+piece, the exact start and length of the speech (from the first to the last recognised word), and
+those are used as they are. Older transcripts only have the clock time at which each piece
+finished, to the second, so there starts and pauses are estimates, good to a few seconds: totals
+over a whole talk are close, a single short part can be off by several seconds.
 """
 from __future__ import annotations
 
@@ -43,17 +45,28 @@ def measure(tr: Transcript, names: Optional[Dict[str, str]] = None) -> dict:
     """Timing of a transcript as parsed from the file (before paragraphs are joined)."""
     names = names or {}
     echo = mark_echo(tr.utterances)
+    kept = [u for u, e in zip(tr.utterances, echo) if not e and u.text.split()]
     pieces = [{"speaker": u.speaker, "end": u.seconds, "words": len(u.text.split()), "text": u.text}
-              for u, e in zip(tr.utterances, echo) if not e and u.text.split()]
+              for u in kept]
     if not pieces:
-        return {"length": 0, "speaking": 0, "words": 0, "wpm": 0, "solo": False,
+        return {"length": 0, "speaking": 0, "words": 0, "wpm": 0, "solo": False, "exact": False,
                 "speakers": [], "parts": [], "pauses": []}
 
-    _durations(pieces, SPEECH_RATE)
-    # Second pass with this recording's own pace, taken from the stretches spoken without a break.
-    sure = [p for p in pieces if p["measured"]]
-    if sum(p["dur"] for p in sure) >= 30:
-        _durations(pieces, min(4.5, max(1.2, sum(p["words"] for p in sure) / sum(p["dur"] for p in sure))))
+    exact = all(u.start is not None and u.dur is not None and u.dur > 0 for u in kept)
+    if exact:
+        # Measured by the recorder: nothing to estimate.
+        last: Dict[bool, float] = {}
+        for p, u in zip(pieces, kept):
+            side = u.speaker == "You"
+            p["dur"], p["end"], p["measured"] = u.dur, u.start + u.dur, True
+            p["pause"] = max(0.0, u.start - last[side]) if side in last else 0.0
+            last[side] = max(last.get(side, 0.0), p["end"])
+    else:
+        _durations(pieces, SPEECH_RATE)
+        # Second pass with this recording's own pace, taken from the stretches spoken without a break.
+        sure = [p for p in pieces if p["measured"]]
+        if sum(p["dur"] for p in sure) >= 30:
+            _durations(pieces, min(4.5, max(1.2, sum(p["words"] for p in sure) / sum(p["dur"] for p in sure))))
 
     start = min(p["end"] - p["dur"] for p in pieces)
     length = max(p["end"] for p in pieces) - start
@@ -104,5 +117,5 @@ def measure(tr: Transcript, names: Optional[Dict[str, str]] = None) -> dict:
 
     words = sum(p["words"] for p in pieces)
     return {"length": int(round(length)), "speaking": int(round(min(total, length) if solo else total)),
-            "words": words, "wpm": top["wpm"] if solo else _wpm(words, total), "solo": solo,
+            "words": words, "wpm": top["wpm"] if solo else _wpm(words, total), "solo": solo, "exact": exact,
             "speakers": speakers, "parts": parts, "pauses": pauses}

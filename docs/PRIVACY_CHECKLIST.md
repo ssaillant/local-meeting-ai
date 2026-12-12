@@ -69,6 +69,12 @@ Found by reading HushScribe v3.5.0 source, not from its documentation.
 7. **Intermediate analyses.** Per-section JSON extracted by the model is kept in
    `~/LocalMeetingAI/state/work/` so failed jobs can resume. It contains meeting
    content, is owner-only, and is covered by `lma retention`.
+   The index of subjects (`~/LocalMeetingAI/index/` and `state/syntopicon.json`) also holds
+   meeting content: headings, topic summaries and verified points copied from the notes. It
+   is owner-only, sits inside the data folder (so it is not backed up or indexed by
+   Spotlight), and is rebuilt from the notes that exist, so deleting a meeting's notes
+   removes it from the index the next time the index is written (at once when the meeting is
+   deleted in the app or by `lma retention`).
 8. **Spotlight, Quick Look, editors.** Indexing of the data folder is disabled,
    but opening notes in an editor may create that editor's own recents, caches
    or cloud-synced state.

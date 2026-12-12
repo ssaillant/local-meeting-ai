@@ -256,3 +256,30 @@ script spoken by two macOS voices through the laptop speakers) while HushScribe
   one name falls on two voices, not when the user already named the label or used the name).
 - 83 tests pass. The app builds and is installed. The badge and naming box were not looked at on
   screen, and no real or synthetic call with introductions was run through it end to end.
+
+## 2026-12-12: exact timings and the index of subjects
+
+**Exact timings.**
+- Recorder: a synthetic sound file (two computer voices, three passages with known silences) was
+  fed through the capture path at live speed (`LMA_REALTIME=1 HushScribe --voices-selftest`).
+  Written starts were within 0.07 s of the true ones (2.02 / 15.84 / 32.82 s against 2.00 / 15.77 /
+  32.82 s) and lengths within 0.2 s (8.64 / 8.82 / 8.34 s against 8.74 / 9.01 / 8.45 s).
+- A first version took the times from the recogniser's word times: starts 0.2 s early, lengths
+  0.6 to 0.9 s long. Replaced by measuring loudness inside each piece.
+- Notes side: two unit tests (exact times are used as written; a transcript with any line
+  lacking them falls back to estimates).
+- Not done: a live capture with a microphone and a real call. Background noise louder than a
+  twelfth of the speech makes the recorder fall back to the whole piece, which is up to about a
+  second longer than the speech.
+
+**Index of subjects.**
+- Three unit tests with the stand-in model: only verified points appear, a speaker label and an
+  over-long phrase are refused as headings, files are owner-only, a second run calls no model,
+  deleted notes leave the index, and notes made from the command line are filed by themselves.
+- Real local model (qwen3.5:9b) on three made-up meetings in a throwaway folder: 12 s for all
+  three; it produced six headings, four of them shared by two or three meetings, with the pier,
+  ferry and fuel topics of different meetings filed together. One filing was debatable
+  (complaints about ferry times also under "Budget").
+- The Subjects page was rendered off screen from that index; the search field and links cannot
+  be drawn that way and were not exercised. Not run on real meetings: 31 are waiting to be filed.
+- 88 tests pass.

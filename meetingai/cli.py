@@ -112,6 +112,7 @@ def run_jobs(cfg: Config, paths: List[Path], model: Optional[str], force: bool) 
                         print("  ✓ notes written in %ds → %s" % (s["seconds"], res.notes_path))
                         print("    %d items kept, %d excluded as unverifiable, %d citation(s) flagged" % (
                             s["items_kept"], s["items_rejected"], s["citations_invalid"]))
+                        _file_in_index(cfg, client, model)
                 client.unload(model)  # free memory for the next transcription
     except Busy as exc:
         print("✗ %s" % exc)
@@ -244,6 +245,63 @@ def cmd_rewrite(cfg: Config, a) -> int:
     except KeyboardInterrupt:
         print("  interrupted; the existing notes are unchanged.")
         return 130
+    return 0
+
+
+def _file_in_index(cfg: Config, client, model: str) -> None:
+    """After notes are written: file the meeting in the subject index. A failure here never
+    fails the notes; `lma index` files whatever is waiting."""
+    from . import syntopicon
+    if not getattr(cfg, "index_subjects", True):
+        return
+    try:
+        done, total = syntopicon.update(cfg, client, model)
+        if done:
+            print("    filed in the subject index (%d meeting%s indexed)" % (total, "" if total == 1 else "s"))
+    except (LLMError, OllamaUnavailable, ModelUnavailable, OSError) as exc:
+        print("    not filed in the subject index (%s); `lma index` will retry" % exc)
+
+
+def cmd_index(cfg: Config, a) -> int:
+    """File meetings in the subject index and write it."""
+    from . import syntopicon
+    cfg.ensure_dirs()
+    waiting = [m for m in syntopicon.meetings(cfg)
+               if a.rebuild or syntopicon.cache_key(m) not in syntopicon._load_cache(cfg)["filed"]]
+    if not waiting:
+        doc = syntopicon.refresh(cfg)
+        print("Subject index is up to date: %d meeting%s, %d subject%s → %s" % (
+            doc["indexed"], "" if doc["indexed"] == 1 else "s", len(doc["subjects"]),
+            "" if len(doc["subjects"]) == 1 else "s", syntopicon.index_dir(cfg) / "syntopicon.md"))
+        return 0
+    model = a.model or cfg.model
+    try:
+        with RunLock(cfg.state):
+            preflight(cfg, False)
+            client = OllamaClient(cfg)
+            with ManagedServer(cfg, client):
+                client.require_model(model)
+                t0 = time.time()
+                done, total = syntopicon.update(cfg, client, model, rebuild=a.rebuild,
+                                                progress=lambda title: print("  filing: %s" % title))
+                client.unload(model)
+                print("✓ %d meeting%s filed in %ds; %d in the index → %s" % (
+                    done, "" if done == 1 else "s", time.time() - t0, total,
+                    syntopicon.index_dir(cfg) / "syntopicon.md"))
+    except Busy as exc:
+        print("✗ %s" % exc)
+        return 3
+    except (NotReady, LLMError, OllamaUnavailable, ModelUnavailable) as exc:
+        print("✗ %s" % exc)
+        return 1
+    return 0
+
+
+def cmd_index_json(cfg: Config, a) -> int:
+    """The subject index as it stands (no model is used)."""
+    from . import syntopicon
+    doc = syntopicon.build(cfg, syntopicon.meetings(cfg), syntopicon._load_cache(cfg))
+    print(json.dumps(doc))
     return 0
 
 
@@ -429,6 +487,8 @@ def cmd_retention(cfg: Config, a) -> int:
                 os.chmod(p, 0o600)
             p.unlink()
         print("Deleted %d file(s)." % len(old))
+    from . import syntopicon
+    syntopicon.refresh(cfg)        # deleted notes leave the subject index
     return 0
 
 
@@ -563,7 +623,10 @@ def cmd_archive_json(cfg: Config, a) -> int:
 
 
 def cmd_forget_json(cfg: Config, a) -> int:
-    print(json.dumps({"removed": library.forget(cfg, a.sha256)}))
+    removed = library.forget(cfg, a.sha256)
+    from . import syntopicon
+    syntopicon.refresh(cfg)        # the meeting leaves the subject index with its notes
+    print(json.dumps({"removed": removed}))
     return 0
 
 
@@ -750,6 +813,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--model", help="model to write with (default: the configured writer)")
     sp.add_argument("--notes-model", help="which set of notes to rewrite (default: the main model's)")
     sp.set_defaults(fn=cmd_rewrite)
+    sp = sub.add_parser("index", help="file meetings under subjects and write the index across meetings")
+    sp.add_argument("--rebuild", action="store_true", help="file every meeting again from scratch")
+    sp.add_argument("--model", help="model that chooses the headings (default: the notes model)")
+    sp.set_defaults(fn=cmd_index)
+    sub.add_parser("index-json", help=argparse.SUPPRESS).set_defaults(fn=cmd_index_json)
     sp = sub.add_parser("archive-json", help=argparse.SUPPRESS)
     sp.add_argument("transcript")
     sp.add_argument("state", choices=["on", "off"])

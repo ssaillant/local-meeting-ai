@@ -100,6 +100,13 @@ class FakeOllama:
                           "basis": "explicit", "owner": "Zebulon Quux", "due": "31 Smarch"})
             return 200, json.dumps({"topics": [{"title": "Topic at %s" % ts, "start": ts, "summary": "Summary."}],
                                     "items": items})
+        if "topics" in props and "items" not in props:
+            # Subject headings: a heading from the topic's first word, plus one shared heading.
+            self.index_calls = getattr(self, "index_calls", 0) + 1
+            rows = re.findall(r"^(\d+)\. (.*)$", user.split("TOPICS OF THIS MEETING:")[1], re.M)
+            return 200, json.dumps({"topics": [
+                {"n": int(n), "headings": ["Shared matter", "  speaker 2 ", "A heading that is far too long to be a heading at all"]}
+                for n, _ in rows]})
         if "verdict" in props:
             return 200, json.dumps({"verdict": "supported", "reason": "stated in excerpt"})
         if "You name meetings" in payload["messages"][0]["content"]:
