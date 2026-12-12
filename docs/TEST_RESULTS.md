@@ -283,3 +283,15 @@ script spoken by two macOS voices through the laptop speakers) while HushScribe
 - The Subjects page was rendered off screen from that index; the search field and links cannot
   be drawn that way and were not exercised. Not run on real meetings: 31 are waiting to be filed.
 - 88 tests pass.
+
+## 2026-12-12 (later): stricter filing in the index of subjects
+
+- First filing of the user's 31 real meetings gave 321 headings, 131 of them shared by two or
+  more meetings (counts only; the headings were not read during development). Too many to browse.
+- Changes: one heading per topic (two at most), four words at most, plurals merged, a broader
+  instruction to reuse, a two-round rebuild, and one-meeting headings hidden unless asked for.
+- The three made-up meetings, rebuilt with the real model: 3 headings instead of 6, all shared
+  (Budget 3, Ferry timetable 2, Pier repairs 2); 17 s for both rounds.
+- 89 tests pass (one new: the rebuild runs twice and offers only shared headings at the start of
+  the second round). The tick box was not exercised on screen.
+

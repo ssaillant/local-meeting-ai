@@ -104,8 +104,10 @@ class FakeOllama:
             # Subject headings: a heading from the topic's first word, plus one shared heading.
             self.index_calls = getattr(self, "index_calls", 0) + 1
             rows = re.findall(r"^(\d+)\. (.*)$", user.split("TOPICS OF THIS MEETING:")[1], re.M)
+            import hashlib      # a heading no other meeting will get
+            lone = "Lone " + hashlib.md5(user.split("TOPICS OF THIS MEETING:")[1].encode()).hexdigest()[:6]
             return 200, json.dumps({"topics": [
-                {"n": int(n), "headings": ["Shared matter", "  speaker 2 ", "A heading that is far too long to be a heading at all"]}
+                {"n": int(n), "headings": ["  speaker 2 ", "A heading that is far too long to be a heading at all", "Shared matters", "Shared matter", lone, "Third heading"]}
                 for n, _ in rows]})
         if "verdict" in props:
             return 200, json.dumps({"verdict": "supported", "reason": "stated in excerpt"})

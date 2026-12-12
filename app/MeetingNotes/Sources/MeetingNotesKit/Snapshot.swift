@@ -55,10 +55,10 @@ enum Snapshot {
             if let index = Engine.json(SubjectIndex.self, ["index-json"]), let first = index.subjects.first {
                 state.subjects = index
                 save(VStack(alignment: .leading, spacing: 0) {
-                    SubjectsHeader(filter: .constant("")).padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
+                    SubjectsHeader(filter: .constant(""), showSingle: .constant(false)).padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
                     Divider()
                     HStack(alignment: .top, spacing: 0) {
-                        SubjectList(subjects: index.subjects, chosen: first.name) { _ in }.padding(10).frame(width: 250)
+                        SubjectList(subjects: SubjectsPage.visible(index.subjects, filter: "", showSingle: false), chosen: first.name) { _ in }.padding(10).frame(width: 250)
                         Divider()
                         SubjectDetail(subject: first, choose: { _ in }, open: { _, _ in }).padding(22).frame(maxWidth: .infinity, alignment: .leading)
                     }

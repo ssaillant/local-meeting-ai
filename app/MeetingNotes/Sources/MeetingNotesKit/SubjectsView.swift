@@ -6,11 +6,21 @@ struct SubjectsPage: View {
     @EnvironmentObject var state: AppState
     @State private var chosen: String?
     @State private var filter = ""
+    /// Off unless switched on: headings that only one meeting was filed under are left out.
+    @AppStorage("lmaShowSingleSubjects") private var showSingle = false
 
     private var shown: [SubjectIndex.Subject] {
-        let all = state.subjects?.subjects ?? []
+        SubjectsPage.visible(state.subjects?.subjects ?? [], filter: filter, showSingle: showSingle)
+    }
+
+    /// Without a search: the headings shared by several meetings, plus the one-meeting headings
+    /// when asked for (and always when nothing is shared yet). A search looks through all of them.
+    static func visible(_ all: [SubjectIndex.Subject], filter: String, showSingle: Bool) -> [SubjectIndex.Subject] {
         let q = filter.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return all }
+        guard !q.isEmpty else {
+            let shared = all.filter { $0.meetings > 1 }
+            return showSingle || shared.isEmpty ? all : shared
+        }
         return all.filter { s in
             s.name.lowercased().contains(q) || s.entries.contains { e in
                 e.meeting.lowercased().contains(q) || e.topics.contains { t in
@@ -23,7 +33,7 @@ struct SubjectsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SubjectsHeader(filter: $filter).padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
+            SubjectsHeader(filter: $filter, showSingle: $showSingle).padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
             Divider()
             if let index = state.subjects, !index.subjects.isEmpty {
                 HStack(spacing: 0) {
@@ -54,6 +64,7 @@ struct SubjectsPage: View {
 struct SubjectsHeader: View {
     @EnvironmentObject var state: AppState
     @Binding var filter: String
+    @Binding var showSingle: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -70,6 +81,14 @@ struct SubjectsHeader: View {
             if let index = state.subjects {
                 Text("\(index.indexed) meeting\(index.indexed == 1 ? "" : "s") indexed. Headings are chosen by the local model; everything under them is copied from each meeting’s verified notes.")
                     .font(.callout).foregroundStyle(.secondary)
+            }
+            if let index = state.subjects {
+                let single = index.subjects.filter { $0.meetings <= 1 }.count
+                if single > 0, single < index.subjects.count {
+                    Toggle("Show the \(single) subject\(single == 1 ? "" : "s") that came up in one meeting only", isOn: $showSingle)
+                        .toggleStyle(.checkbox).font(.callout)
+                        .help("Hidden unless ticked. Searching always looks through them too.")
+                }
             }
             if let m = state.subjectsMessage { Text(m).font(.callout).foregroundStyle(.orange) }
         }

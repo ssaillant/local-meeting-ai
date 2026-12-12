@@ -26,7 +26,8 @@ from .config import Config
 from .util import now_iso, write_json_private, write_private
 
 OTHER = "Other"
-MAX_WORDS = 6
+MAX_WORDS = 4
+MAX_HEADINGS = 2            # per topic
 # The kinds of verified point listed under a subject, with the label shown for each.
 KINDS = [("decision", "Decided"), ("action_item", "Action"), ("deadline", "Deadline"),
          ("open_question", "Open"), ("proposal_not_adopted", "Not adopted"),
@@ -40,7 +41,7 @@ SCHEMA = {
     "properties": {"topics": {"type": "array", "items": {
         "type": "object",
         "properties": {"n": {"type": "integer"},
-                       "headings": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3}},
+                       "headings": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_HEADINGS}},
         "required": ["n", "headings"]}}},
     "required": ["topics"],
 }
@@ -49,12 +50,15 @@ SYSTEM = """You file the topics of one meeting under subject headings. The headi
 subjects across many meetings, like the subject index at the back of a book.
 
 Rules:
-- A heading is a short noun phrase of 1 to 4 words naming the matter discussed ("Ferry timetable", \
-"Risk thresholds", "Budget"). It is not a sentence, not the name of the meeting, not a person.
-- Give every topic 1 or 2 headings; 3 only when it clearly covers three separate subjects.
-- REUSE a heading from EXISTING HEADINGS, copied exactly, whenever it fits the topic. Make a new \
-heading only when none fits. Prefer a general heading that other meetings could share over one \
-that only fits this meeting.
+- A heading is a noun phrase of 1 to 3 words naming the general matter discussed ("Ferry timetable", \
+"Risk thresholds", "Budget"). It is not a sentence, not the name of the meeting, not a person, \
+and not a detail of this one meeting.
+- Give every topic ONE heading. Give a second only when the topic is plainly about two separate \
+matters. Never more than two.
+- REUSE a heading from EXISTING HEADINGS, copied exactly, whenever the topic belongs under it, \
+even if the fit is loose: a broad shared heading is better than a precise new one. Make a new \
+heading only when no existing heading could reasonably hold the topic, and then make it broad \
+enough that another meeting on the same matter would use it too.
 - Use only what the topic text says. Write headings in the language of the topics.
 - Answer for every topic number given."""
 
@@ -86,7 +90,10 @@ def _load_cache(cfg: Config) -> dict:
 
 
 def _key(heading: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^\w\s&/+-]", " ", heading, flags=re.UNICODE)).strip().casefold()
+    """What makes two headings the same one: case, punctuation and a plural "s" are ignored."""
+    words = re.sub(r"[^\w\s&/+-]", " ", heading, flags=re.UNICODE).casefold().split()
+    return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")) else w
+                    for w in words)
 
 
 def _secs(ts: str) -> int:
@@ -155,9 +162,9 @@ def clean_headings(raw, known: Dict[str, str], banned: set) -> List[str]:
         if not k or len(k.split()) > MAX_WORDS or k in banned:
             continue
         name = known.get(k) or (h[0].upper() + h[1:])
-        if name not in out:
+        if k not in {_key(o) for o in out}:
             out.append(name)
-    return out[:3]
+    return out[:MAX_HEADINGS]
 
 
 def file_meeting(cfg: Config, client, model: str, notes: dict, known: Dict[str, str]) -> List[List[str]]:
@@ -192,9 +199,32 @@ def update(cfg: Config, client, model: Optional[str] = None, rebuild: bool = Fal
     """File every meeting not yet in the index (or all of them again), then write the index.
     Returns (meetings filed now, meetings in the index)."""
     model = model or cfg.model
-    cache = {"filed": {}} if rebuild else _load_cache(cfg)
     ms = meetings(cfg)
-    known: Dict[str, str] = {}
+    if rebuild:
+        # Twice over: the first round finds which headings several meetings share; the second
+        # files every meeting again with only those on offer, so one-off headings that a shared
+        # one could hold are folded into it.
+        first: Dict[str, List[List[str]]] = {}
+        known: Dict[str, str] = {}
+        for m in ms:
+            if progress:
+                progress(m.get("title") or m.get("source_transcript") or "")
+            first[cache_key(m)] = file_meeting(cfg, client, model, m, known)
+        used: Dict[str, set] = {}
+        for k, filed in first.items():
+            for hs in filed:
+                for h in hs:
+                    used.setdefault(_key(h), set()).add(k)
+        known = {k: v for k, v in known.items() if len(used.get(k, ())) >= 2}
+        cache = {"filed": {}}
+        for m in ms:
+            if progress:
+                progress(m.get("title") or m.get("source_transcript") or "")
+            cache["filed"][cache_key(m)] = file_meeting(cfg, client, model, m, known)
+            write_json_private(_cache_path(cfg), cache)
+        return len(ms), refresh(cfg, cache)["indexed"]
+    cache = _load_cache(cfg)
+    known = {}
     for m in ms:
         for hs in cache["filed"].get(cache_key(m), []):
             for h in hs:
@@ -285,11 +315,18 @@ def markdown(doc: dict) -> str:
          "",
          "The headings were chosen by the local model. Everything under them is copied from each "
          "meeting's verified notes; the time in brackets is where it was said in that transcript.", ""]
-    if doc["subjects"]:
-        L += ["## Subjects", ""]
-        L += ["- %s (%d)" % (s["name"], s["meetings"]) for s in doc["subjects"]]
+    shared = [s for s in doc["subjects"] if s["meetings"] > 1]
+    single = [s for s in doc["subjects"] if s["meetings"] <= 1]
+    if shared:
+        L += ["## Subjects in more than one meeting", ""]
+        L += ["- %s (%d)" % (s["name"], s["meetings"]) for s in shared]
         L.append("")
-    for s in doc["subjects"]:
+    if single:
+        L += ["%d more subject%s came up in one meeting only; they are at the end, under "
+              "\"In one meeting only\"." % (len(single), "" if len(single) == 1 else "s"), ""]
+    for s in shared + single:
+        if single and s is single[0]:
+            L += ["# In one meeting only", ""]
         L += ["## %s" % s["name"], ""]
         if s["see_also"]:
             L += ["See also: " + ", ".join(s["see_also"]), ""]

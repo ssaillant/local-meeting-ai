@@ -97,7 +97,12 @@ class SubjectIndex(Base):
         doc = json.loads((self.data / "index" / "syntopicon.json").read_text())
         names = [s["name"] for s in doc["subjects"]]
         # The fake model also offers a speaker label and an over-long phrase: both are refused.
-        self.assertEqual(names, ["Shared matter"])
+        # "Shared matters" and "Shared matter" are one heading, and a topic gets two at most:
+        # the shared one, listed first, and one that only this meeting has.
+        self.assertEqual(names[0], "Shared matters")
+        self.assertEqual(len(names), 3)
+        self.assertTrue(all(n.startswith("Lone ") for n in names[1:]))
+        self.assertEqual([s["meetings"] for s in doc["subjects"]], [2, 1, 1])
         subject = doc["subjects"][0]
         self.assertEqual(subject["meetings"], 2)
         notes = {n["source_sha256"]: n for n in syntopicon.meetings(self.cfg)}
@@ -112,13 +117,25 @@ class SubjectIndex(Base):
                 self.assertRegex(p["ts"], r"^\d{2}:\d{2}:\d{2}$")
         self.assertFalse(any(FAKE_DECISION in json.dumps(doc) for _ in [0]))
         md = self.data / "index" / "syntopicon.md"
-        self.assertIn("## Shared matter", md.read_text())
+        self.assertIn("## Shared matters", md.read_text())
+        self.assertIn("## Subjects in more than one meeting", md.read_text())
+        self.assertIn("# In one meeting only", md.read_text())
         for f in (md, self.data / "index" / "syntopicon.json", self.data / "state" / "syntopicon.json"):
             self.assertEqual(f.stat().st_mode & 0o777, 0o600)
         # A second run has nothing to file and does not call the model.
         before = self.fake.index_calls
         self.assertEqual(syntopicon.update(self.cfg, client), (0, 2))
         self.assertEqual(self.fake.index_calls, before)
+
+    def test_rebuild_files_twice_and_offers_only_shared_headings_the_second_time(self):
+        syntopicon, _ = self.two_meetings()
+        client = ollama.OllamaClient(self.cfg)
+        self.assertEqual(syntopicon.update(self.cfg, client, rebuild=True), (2, 2))
+        self.assertEqual(self.fake.index_calls, 4)
+        # The first filing of the second round is offered the shared heading and no one-off heading.
+        offered = self.fake.chat_calls()[-2]["messages"][1]["content"].split("TOPICS OF THIS MEETING:")[0]
+        self.assertIn("- Shared matters", offered)
+        self.assertNotIn("Lone ", offered)
 
     def test_deleted_notes_leave_the_index(self):
         syntopicon, other = self.two_meetings()
@@ -130,7 +147,7 @@ class SubjectIndex(Base):
         self.assertEqual(code, 0)
         doc = json.loads((self.data / "index" / "syntopicon.json").read_text())
         self.assertEqual(doc["indexed"], 1)
-        self.assertEqual([e["sha"] for s in doc["subjects"] for e in s["entries"]], [sha256_file(self.src)])
+        self.assertEqual({e["sha"] for s in doc["subjects"] for e in s["entries"]}, {sha256_file(self.src)})
         self.assertNotIn(sha, (self.data / "state" / "syntopicon.json").read_text())
 
     def test_notes_made_from_the_command_line_are_filed_automatically(self):

@@ -437,10 +437,14 @@ heading, what every meeting said about it: the topics filed there and their veri
 said. In the app a time opens that meeting's transcript at that line; "See also" links headings
 that were filed on the same topics.
 
-- **What the model does.** One small job per meeting: it files that meeting's topics under short
-  headings and is told to reuse existing headings. It sees topic titles, summaries and a few
-  verified points, never the transcript. Headings that are a speaker label, the meeting's own
-  title or longer than six words are refused.
+- **What the model does.** One small job per meeting: it files each topic under one broad heading
+  (two at most) and is told to reuse an existing heading even where the fit is loose. It sees
+  topic titles, summaries and a few verified points, never the transcript. Headings that are a
+  speaker label, the meeting's own title or longer than four words are refused, and headings
+  that differ only in case, punctuation or a plural "s" count as one.
+- **One-meeting headings.** The page shows the headings that several meetings share. A tick box
+  shows the rest, and searching always looks through all of them. In the file they come last,
+  under "In one meeting only".
 - **What it does not do.** Nothing under a heading is written by the model here. It is copied
   from the notes that already passed verification, so the index cannot contain a point the notes
   do not.
@@ -450,6 +454,7 @@ that were filed on the same topics.
 - **Deleting.** The index is rebuilt from the notes that exist. A meeting moved to the Trash, or
   removed by `lma retention`, leaves the index.
 - **Limits.** The headings are a model's judgement: a topic can be filed under a heading you
-  would not choose, and two meetings can get near-duplicate headings ("Budget", "Budgets").
-  `lma index --rebuild` files everything again in date order, which usually merges them. Not
-  yet run on real meetings.
+  would not choose, and broad headings can lump together things you would keep apart.
+  `lma index --rebuild` files everything twice: the second round offers only the headings that
+  several meetings shared in the first, which folds one-off headings into shared ones. It
+  takes under a minute per meeting.
