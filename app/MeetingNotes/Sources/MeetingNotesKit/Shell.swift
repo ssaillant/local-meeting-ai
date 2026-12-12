@@ -74,6 +74,7 @@ public enum MeetingNotesUI {
     public static let removeEmptyKey = "lmaRemoveEmptyCaptures"
     /// On unless switched off: captures in which nothing was said go to the Trash by themselves.
     public static var removeEmptyCaptures: Bool { UserDefaults.standard.object(forKey: removeEmptyKey) as? Bool ?? true }
+    public static let separateVoicesKey = "lmaSeparateRemoteVoices"
     public static let autoStopKey = "lmaStopAfterSilence"
     /// On unless switched off.
     public static var autoStopOnSilence: Bool { UserDefaults.standard.object(forKey: autoStopKey) as? Bool ?? true }
@@ -112,6 +113,7 @@ struct Sidebar: View {
     @State private var startAtLogin = false
     @AppStorage(MeetingNotesUI.echoCancelKey) private var echoCancel = false
     @AppStorage(MeetingNotesUI.autoStopKey) private var autoStop = true
+    @AppStorage(MeetingNotesUI.separateVoicesKey) private var separateVoices = true
     @AppStorage(MeetingNotesUI.removeEmptyKey) private var removeEmpty = true
 
     var body: some View {
@@ -131,6 +133,8 @@ struct Sidebar: View {
             Group {
                 Toggle("Cancel speaker echo", isOn: $echoCancel)
                     .help("Filter the Mac’s own speaker sound out of the microphone, so a call or video played aloud is not transcribed as you. Applies from the next capture. Try it on a test capture first.")
+                Toggle("Tell remote voices apart", isOn: $separateVoices)
+                    .help("When a capture ends, the people on the other side are told apart by voice and labelled Speaker 2, Speaker 3 and so on; you can then give them names. For this the other side’s sound is held in memory during the call and discarded when it ends. It is never saved to disk. Applies from the next capture.")
                 Toggle("Stop after a minute of silence", isOn: $autoStop)
                     .help("If nobody is heard on either side for one minute, the capture stops by itself, as if you had pressed Stop. Pausing does not count as silence.")
                 Toggle("Remove empty captures", isOn: $removeEmpty)

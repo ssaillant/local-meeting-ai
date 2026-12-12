@@ -216,6 +216,22 @@ struct Detail: Codable {
     let notes: Notes?
     let notes_markdown: String
     let models_done: [String]
+    let timing: Timing?
+}
+
+/// Speaking time and pace, worked out from the transcript's clock times.
+struct Timing: Codable {
+    struct Voice: Codable { let label: String; let seconds: Int; let words: Int; let wpm: Int; let share: Int }
+    struct Part: Codable { let at: Int; let seconds: Int; let words: Int; let wpm: Int; let opening: String }
+    struct Pause: Codable { let at: Int; let seconds: Int }
+    let length: Int
+    let speaking: Int
+    let words: Int
+    let wpm: Int
+    let solo: Bool          // one voice does nearly all the talking: a talk or its rehearsal
+    let speakers: [Voice]
+    let parts: [Part]
+    let pauses: [Pause]
 }
 
 struct Check: Codable, Hashable {

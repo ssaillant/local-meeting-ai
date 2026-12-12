@@ -204,7 +204,7 @@ script spoken by two macOS voices through the laptop speakers) while HushScribe
 | Item | Why | How to do it |
 |---|---|---|
 | HushScribe network behaviour at runtime | Source was read; the binary was not monitored. | Outbound firewall, see `docs/PRIVACY_CHECKLIST.md` |
-| A real call with several human speakers, and with headphones | Only the two-voice mock call through speakers so far. | Record a real call wearing a headset |
+| A real call with several human speakers, and with headphones | Only the two-voice mock call through speakers, and voice separation on computer voices, so far. | Record a real call wearing a headset |
 | Long real meetings (60 minutes or more) | Only a 900-utterance synthetic transcript with the fake model, and the 16-minute one with the real model. Timing for an hour is an extrapolation. | Process a long transcript and check `lma status` |
 | WhisperKit Large v3 | Optional download inside HushScribe. | HushScribe → Settings → Models |
 | Non-English meetings | Prompts are in English; Parakeet v3 covers 25 European languages. Untested. | Try one and review |
@@ -217,3 +217,34 @@ script spoken by two macOS voices through the laptop speakers) while HushScribe
   three introductions were verified, title "Harbour Data Forum - fourth online meeting",
   17 items kept, 1 excluded, 0 citations flagged, 139 s.
 - Not verified: the recorder change on live audio (needs a call or `scripts/mock_call.py`).
+
+## 2026-11-28: telling remote voices apart
+
+- The other side's sound is held in memory during a capture (16 kHz, about 115 MB per hour,
+  up to four hours) and discarded when it ends; it is never written to disk. At the end the
+  voices are grouped with FluidAudio's offline diarizer and the transcript's "Them" lines
+  become "Speaker 2", "Speaker 3", ... A piece in which the speaker changes is split at the
+  nearest pause, using the recogniser's word times.
+- Tested with `HushScribe --voices-selftest <file>` on synthetic meetings made with the Mac's
+  computer voices (no real audio): four voices, 109 s: four voices found, 87% of speaking time
+  on the right person; six voices, 332 s: six found, 90%; one voice: left as "Them".
+  Grouping took 2 s for the 332 s file.
+- The library's default sensitivity (0.6) put all voices in one or two groups; 0.8 is used
+  (`defaults write com.drcursor.hushscribe lmaVoiceThreshold <0.5–0.95>` changes it).
+- Errors seen: turns shorter than about 3 s go to a neighbouring speaker; one 5 s turn was
+  given to the wrong voice.
+- Not verified: real human voices on a real call (computer voices are steadier than people),
+  call-app audio compression, people talking over each other, and memory use on a call
+  longer than an hour. 79 unit tests pass.
+
+## 2026-12-02: timing (talk rehearsals)
+
+- New Timing tab: length, speaking time, words and pace; for a capture in which one voice has
+  85% or more of the speaking time, the length and pace of each part between silences of 4 s
+  or more, the longest pauses, and how far over or under a typed slot the run was; for
+  meetings, time, share and pace per speaker. Computed from the transcript's clock times
+  (`meetingai/timing.py`); no audio is involved and no model is needed.
+- 82 unit tests pass, three of them for timing: a synthetic three-part talk at 150 words a
+  minute is measured within 4 s per part and 10% on pace.
+- Not verified: a real rehearsal. Clock times are to the second and mark the end of each
+  transcribed piece, so parts and pauses are estimates good to a few seconds.

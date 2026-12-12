@@ -298,6 +298,18 @@ Python: the macOS system Python 3.9 is used. There are no third-party packages.
 5. Read `docs/PRIVACY_CHECKLIST.md` and adapt the three templates in
    `~/LocalMeetingAI/config/`.
 
+**Telling remote voices apart.** With "Tell remote voices apart" on (sidebar, on by default),
+the other side's sound is held in memory during a capture and discarded when it ends. It is
+never saved to disk. When the capture stops, the voices are grouped and the transcript's "Them"
+lines become "Speaker 2", "Speaker 3", ...; give them names in the Transcript tab. Grouping makes
+mistakes, mostly on turns of a few seconds, and has only been tested on computer voices so far
+(`docs/TEST_RESULTS.md`). Memory: about 115 MB per hour of call, up to four hours.
+
+**Timing a talk rehearsal.** Capture yourself giving the talk (Start capture, speak, Stop), then
+open the Timing tab: total length, pace in words a minute, the length of each part between
+pauses of four seconds or more, and how far over or under your slot you were. For meetings the
+same tab shows how long each person spoke. No notes need to be generated for it.
+
 HushScribe limitations that affect transcripts (from its documentation):
 browser-based calls are not auto-detected (irrelevant with auto-record off; Call
 Capture then records all system audio); speaker separation is imperfect,

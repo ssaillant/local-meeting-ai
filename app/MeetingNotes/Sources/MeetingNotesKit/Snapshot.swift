@@ -51,6 +51,22 @@ enum Snapshot {
             save(home(rec, past: true), "1-home-recording-dark", width: 1120, dir: outDir, dark: true)
             save(VStack(alignment: .leading, spacing: 6) { ForEach(lib.meetings) { MeetingRow(m: $0) } },
                  "2-meeting-list", width: 290, dir: outDir)
+            // The Timing tab, from made-up numbers: a rehearsal and a meeting.
+            let talk = Timing(length: 1012, speaking: 931, words: 2310, wpm: 149, solo: true,
+                              speakers: [.init(label: "You", seconds: 931, words: 2310, wpm: 149, share: 100)],
+                              parts: [.init(at: 0, seconds: 184, words: 440, wpm: 143, opening: "Good morning and thank you for having me today"),
+                                      .init(at: 192, seconds: 421, words: 1080, wpm: 154, opening: "So the first question is what the ferry timetable"),
+                                      .init(at: 624, seconds: 388, words: 790, wpm: 148, opening: "Let me finish with three things we could do")],
+                              pauses: [.init(at: 613, seconds: 11), .init(at: 184, seconds: 8)])
+            let call = Timing(length: 1820, speaking: 1650, words: 4100, wpm: 149, solo: false,
+                              speakers: [.init(label: "You", seconds: 520, words: 1250, wpm: 144, share: 32),
+                                         .init(label: "Ana", seconds: 830, words: 2150, wpm: 155, share: 50),
+                                         .init(label: "Speaker 3", seconds: 300, words: 700, wpm: 140, share: 18)],
+                              parts: [], pauses: [])
+            UserDefaults.standard.set("15", forKey: "lmaTalkSlotMinutes")
+            save(TimingContent(timing: talk), "8-timing-rehearsal", width: 760, dir: outDir)
+            save(TimingContent(timing: call), "8-timing-meeting", width: 760, dir: outDir, dark: true)
+            UserDefaults.standard.removeObject(forKey: "lmaTalkSlotMinutes")
             if let bare = lib.meetings.first(where: { $0.needsNotes }) {
                 for tab in [Tab.summary, Tab.analysis] {
                     state.tab = tab

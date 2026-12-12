@@ -20,7 +20,7 @@ index 34f313b..e95dce0 100644
              path: "Sources/HushScribe",
              exclude: ["Info.plist", "HushScribe.entitlements", "Assets"]
 diff --git a/HushScribe/Sources/HushScribe/App/HushScribeApp.swift b/HushScribe/Sources/HushScribe/App/HushScribeApp.swift
-index 2fd35da..d0e2fde 100644
+index 2fd35da..fd3d967 100644
 --- a/HushScribe/Sources/HushScribe/App/HushScribeApp.swift
 +++ b/HushScribe/Sources/HushScribe/App/HushScribeApp.swift
 @@ -1,5 +1,6 @@
@@ -30,7 +30,7 @@ index 2fd35da..d0e2fde 100644
  
  @main
  struct HushScribeApp: App {
-@@ -11,6 +12,12 @@ struct HushScribeApp: App {
+@@ -11,6 +12,13 @@ struct HushScribeApp: App {
      @State private var transcriptionEngine: TranscriptionEngine
  
      init() {
@@ -40,10 +40,11 @@ index 2fd35da..d0e2fde 100644
 +            print(err ?? "ok", "- starts at login:", MeetingNotesUI.startsAtLogin)
 +            exit(0)
 +        }
++        VoicesSelfTest.runIfAsked()
          let s = AppSettings()
          let rs = RecordingState()
          let mm = MeetingMonitor()
-@@ -80,6 +87,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
+@@ -80,6 +88,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
      let statusBarController = StatusBarController()
      private var windowObserver: Any?
  
@@ -217,6 +218,87 @@ index ec12fca..55e3012 100644
          menu.addItem(.separator())
  
          let settingsItem = makeItem("Settings...", action: #selector(openSettingsMenu))
+diff --git a/HushScribe/Sources/HushScribe/App/VoicesSelfTest.swift b/HushScribe/Sources/HushScribe/App/VoicesSelfTest.swift
+new file mode 100644
+index 0000000..7eb1728
+--- /dev/null
++++ b/HushScribe/Sources/HushScribe/App/VoicesSelfTest.swift
+@@ -0,0 +1,75 @@
++@preconcurrency import AVFoundation
++import FluidAudio
++import Foundation
++
++// local-meeting-ai: `HushScribe --voices-selftest <audio file>` runs a (synthetic) sound file
++// through the same path as the other side of a call (speech detection, transcription, sound
++// kept in memory, voices told apart, transcript relabelled) and prints the result. It records
++// nothing and writes nothing.
++enum VoicesSelfTest {
++    static func runIfAsked() {
++        guard let i = CommandLine.arguments.firstIndex(of: "--voices-selftest"), CommandLine.arguments.count > i + 1 else { return }
++        let url = URL(fileURLWithPath: CommandLine.arguments[i + 1])
++        let english = UserDefaults.standard.bool(forKey: "lmaEnglishOnlySpeechModel")
++        Task.detached {
++            do { try await run(url, english: english) } catch { print("FAILED:", error.localizedDescription); exit(1) }
++            exit(0)
++        }
++        dispatchMain()
++    }
++
++    private final class Lines: @unchecked Sendable {
++        private let lock = NSLock()
++        private var text = ""
++        func add(_ s: String) { lock.lock(); text += "**Them** (10:00:30)\n\(s)\n\n"; lock.unlock() }
++        var value: String { lock.lock(); defer { lock.unlock() }; return text }
++    }
++
++    private static func run(_ url: URL, english: Bool) async throws {
++        let file = try AVAudioFile(forReading: url)
++        let format = file.processingFormat
++        let models = try await AsrModels.loadFromCache(version: english ? .v2 : .v3)
++        let asr = AsrManager(config: .default)
++        try await asr.loadModels(models)
++        let vad = try await VadManager(config: VadConfig(defaultThreshold: 0.92))
++
++        let buffer = RemoteVoiceBuffer()
++        buffer.begin(enabled: true)
++        let lines = Lines()
++        let transcriber = StreamingTranscriber(
++            asrBackend: FluidAudioASRBackend(manager: asr), vadManager: vad, speaker: .them,
++            audioSource: .system, voiceBuffer: buffer, onPartial: { _ in }, onFinal: { lines.add($0) })
++
++        let stream = AsyncStream<AVAudioPCMBuffer> { cont in
++            while file.framePosition < file.length {
++                guard let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_800),
++                      (try? file.read(into: b, frameCount: 4_800)) != nil, b.frameLength > 0 else { break }
++                cont.yield(b)
++            }
++            cont.finish()
++        }
++        let t0 = Date()
++        _ = await transcriber.run(stream: stream)
++        let t1 = Date()
++
++        let (audio, pieces) = buffer.take()
++        let env = ProcessInfo.processInfo.environment
++        var config = VoiceSeparation.diarizerConfig()
++        if let v = env["LMA_T"].flatMap(Double.init) { config.clustering.threshold = v }
++        if let v = env["LMA_FA"].flatMap(Double.init) { config.clustering.warmStartFa = v }
++        if let v = env["LMA_FB"].flatMap(Double.init) { config.clustering.warmStartFb = v }
++        if let v = env["LMA_MIN"].flatMap(Int.init) { config.clustering.minSpeakers = v }
++        let diarizer = OfflineDiarizerManager(config: config)
++        try await diarizer.prepareModels()
++        let result = env["LMA_URL"] != nil ? try await diarizer.process(url) : try await diarizer.process(audio: audio)
++        let segments = result.segments.map { (speakerId: $0.speakerId, startTime: $0.startTimeSeconds, endTime: $0.endTimeSeconds) }
++        let seconds = Double(audio.count) / 16_000
++        print(String(format: "sound %.0f s | transcribed in %.0f s | voices told apart in %.0f s", seconds, t1.timeIntervalSince(t0), Date().timeIntervalSince(t1)))
++        print("pieces \(pieces.count), with word times \(pieces.filter { $0.wordTimes != nil }.count) | segments \(segments.count) | voices \(Set(segments.map(\.speakerId)).count)")
++        for s in segments { print(String(format: "  %6.1f – %6.1f  %@", s.startTime, s.endTime, s.speakerId)) }
++        guard let labelled = VoiceSeparation.label(pieces: pieces, segments: segments) else {
++            print("fewer than two voices: transcript left as it is\n" + lines.value); return
++        }
++        print("----\n" + VoiceSeparation.rewrite(lines.value, with: labelled).content)
++    }
++}
 diff --git a/HushScribe/Sources/HushScribe/Audio/MicCapture.swift b/HushScribe/Sources/HushScribe/Audio/MicCapture.swift
 index b9a692a..c8b5e95 100644
 --- a/HushScribe/Sources/HushScribe/Audio/MicCapture.swift
@@ -247,10 +329,19 @@ index b9a692a..c8b5e95 100644
  
              // Set input device before accessing inputNode format
 diff --git a/HushScribe/Sources/HushScribe/Audio/SystemAudioCapture.swift b/HushScribe/Sources/HushScribe/Audio/SystemAudioCapture.swift
-index c2fa2a3..4090034 100644
+index c2fa2a3..bd87b0d 100644
 --- a/HushScribe/Sources/HushScribe/Audio/SystemAudioCapture.swift
 +++ b/HushScribe/Sources/HushScribe/Audio/SystemAudioCapture.swift
-@@ -48,10 +48,12 @@ final class SystemAudioCapture: NSObject, @unchecked Sendable, SCStreamDelegate,
+@@ -29,6 +29,8 @@ final class SystemAudioCapture: NSObject, @unchecked Sendable, SCStreamDelegate,
+ 
+     /// Start capturing system audio. Pass a bundle ID to filter to a specific app.
+     func bufferStream(appBundleID: String? = nil) async throws -> CaptureStreams {
++        // local-meeting-ai: never hold two streams; one left over from before is closed first.
++        if _stream.withLock({ $0 }) != nil { await stop() }
+         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+ 
+         guard let display = content.displays.first else {
+@@ -48,10 +50,12 @@ final class SystemAudioCapture: NSObject, @unchecked Sendable, SCStreamDelegate,
              filter = SCContentFilter(display: display, excludingWindows: [])
          }
  
@@ -267,7 +358,7 @@ index c2fa2a3..4090034 100644
  
          let config = SCStreamConfiguration()
          config.capturesAudio = true
-@@ -139,15 +141,8 @@ final class SystemAudioCapture: NSObject, @unchecked Sendable, SCStreamDelegate,
+@@ -139,15 +143,8 @@ final class SystemAudioCapture: NSObject, @unchecked Sendable, SCStreamDelegate,
              diagLog("[SYS-RAW] #\(count) frames=\(frameCount) sr=\(asbd.mSampleRate) ch=\(asbd.mChannelsPerFrame) rms=\(rms)")
          }
  
@@ -468,11 +559,88 @@ index f1b6693..867b548 100644
          case .whisperBase:
              return "OpenAI Whisper Base via WhisperKit. Good for English. Smaller and faster than Large v3."
          case .whisperLargeV3:
+diff --git a/HushScribe/Sources/HushScribe/Storage/TranscriptLogger.swift b/HushScribe/Sources/HushScribe/Storage/TranscriptLogger.swift
+index 6a0c391..a915b9b 100644
+--- a/HushScribe/Sources/HushScribe/Storage/TranscriptLogger.swift
++++ b/HushScribe/Sources/HushScribe/Storage/TranscriptLogger.swift
+@@ -304,6 +304,21 @@ tags:
+         }
+     }
+ 
++    /// local-meeting-ai: relabels the "Them" lines with the voices told apart after the call.
++    func rewriteWithVoices(_ labelled: [VoiceSeparation.Labelled]) {
++        guard let filePath = currentFilePath ?? lastSessionFilePath,
++              let content = try? String(contentsOf: filePath, encoding: .utf8) else { return }
++        var (text, speakers) = VoiceSeparation.rewrite(content, with: labelled)
++        guard !speakers.isEmpty else { return }
++        if let range = text.range(of: #"\*\*Speakers:\*\* \d+"#, options: .regularExpression) {
++            text.replaceSubrange(range, with: "**Speakers:** \(speakers.count + 1)")
++        }
++        lastSpeakersDetected = lastSpeakersDetected.subtracting(["Them"]).union(speakers)
++        let tmpPath = filePath.deletingLastPathComponent().appendingPathComponent(".hushscribe_diar_tmp.md")
++        guard (try? text.write(to: tmpPath, atomically: true, encoding: .utf8)) != nil else { return }
++        _ = try? FileManager.default.replaceItemAt(filePath, withItemAt: tmpPath)
++    }
++
+     /// Rewrite the transcript file, replacing "Them" labels with diarized speaker IDs.
+     /// Segments are (speakerId, startTimeSeconds, endTimeSeconds) from the offline diarizer.
+     /// Returns the speaker map (raw diarization ID → friendly label like "Speaker 2").
+diff --git a/HushScribe/Sources/HushScribe/Transcription/ASRBackend.swift b/HushScribe/Sources/HushScribe/Transcription/ASRBackend.swift
+index 82ce8ac..36078aa 100644
+--- a/HushScribe/Sources/HushScribe/Transcription/ASRBackend.swift
++++ b/HushScribe/Sources/HushScribe/Transcription/ASRBackend.swift
+@@ -3,6 +3,14 @@ import FluidAudio
+ /// Abstraction over ASR engines (FluidAudio / WhisperKit / Apple Speech).
+ protocol ASRBackend: Sendable {
+     func transcribe(_ samples: [Float], source: AudioSource, onPartial: (@Sendable (String) -> Void)?) async throws -> String
++    /// The text with, where the engine gives them, the time of each token (seconds from the start of `samples`).
++    func transcribeTimed(_ samples: [Float], source: AudioSource, onPartial: (@Sendable (String) -> Void)?) async throws -> (text: String, tokens: [(token: String, start: Double, end: Double)]?)
++}
++
++extension ASRBackend {
++    func transcribeTimed(_ samples: [Float], source: AudioSource, onPartial: (@Sendable (String) -> Void)?) async throws -> (text: String, tokens: [(token: String, start: Double, end: Double)]?) {
++        (try await transcribe(samples, source: source, onPartial: onPartial), nil)
++    }
+ }
+ 
+ /// Wraps FluidAudio's AsrManager.
+@@ -13,4 +21,9 @@ struct FluidAudioASRBackend: ASRBackend {
+         let result = try await manager.transcribe(samples, source: source)
+         return result.text
+     }
++
++    func transcribeTimed(_ samples: [Float], source: AudioSource, onPartial: (@Sendable (String) -> Void)?) async throws -> (text: String, tokens: [(token: String, start: Double, end: Double)]?) {
++        let result = try await manager.transcribe(samples, source: source)
++        return (result.text, result.tokenTimings?.map { ($0.token, $0.startTime, $0.endTime) })
++    }
+ }
 diff --git a/HushScribe/Sources/HushScribe/Transcription/StreamingTranscriber.swift b/HushScribe/Sources/HushScribe/Transcription/StreamingTranscriber.swift
-index c3209f6..0e1b461 100644
+index c3209f6..5c759c2 100644
 --- a/HushScribe/Sources/HushScribe/Transcription/StreamingTranscriber.swift
 +++ b/HushScribe/Sources/HushScribe/Transcription/StreamingTranscriber.swift
-@@ -42,8 +42,30 @@ final class StreamingTranscriber: @unchecked Sendable {
+@@ -11,6 +11,8 @@ final class StreamingTranscriber: @unchecked Sendable {
+     private let onSpeechStart: (@Sendable () -> Void)?
+     private let onPartial: @Sendable (String) -> Void
+     private let onFinal: @Sendable (String) -> Void
++    /// The other side's sound, kept in memory to tell its voices apart afterwards (system audio only).
++    private let voiceBuffer: RemoteVoiceBuffer?
+     private let log = Logger(subsystem: "com.drcursor.hushscribe", category: "StreamingTranscriber")
+ 
+     /// Resampler from source format to 16kHz mono Float32.
+@@ -27,6 +29,7 @@ final class StreamingTranscriber: @unchecked Sendable {
+         vadManager: VadManager,
+         speaker: Speaker,
+         audioSource: AudioSource = .microphone,
++        voiceBuffer: RemoteVoiceBuffer? = nil,
+         onSpeechStart: (@Sendable () -> Void)? = nil,
+         onPartial: @escaping @Sendable (String) -> Void,
+         onFinal: @escaping @Sendable (String) -> Void
+@@ -38,12 +41,35 @@ final class StreamingTranscriber: @unchecked Sendable {
+         self.onSpeechStart = onSpeechStart
+         self.onPartial = onPartial
+         self.onFinal = onFinal
++        self.voiceBuffer = voiceBuffer
+     }
  
      /// Silero VAD expects chunks of 4096 samples (256ms at 16kHz).
      private static let vadChunkSize = 4096
@@ -505,7 +673,7 @@ index c3209f6..0e1b461 100644
  
      /// Main loop: reads audio buffers, runs VAD, transcribes speech segments.
      /// - Parameter offsetTracker: optional tracker updated with total 16 kHz samples consumed,
-@@ -55,6 +77,7 @@ final class StreamingTranscriber: @unchecked Sendable {
+@@ -55,9 +81,12 @@ final class StreamingTranscriber: @unchecked Sendable {
          var speechSamples: [Float] = []
          var vadBuffer: [Float] = []
          var isSpeaking = false
@@ -513,17 +681,43 @@ index c3209f6..0e1b461 100644
          var bufferCount = 0
          var consecutiveErrors = 0
          var totalVADSamples = 0
-@@ -96,7 +119,8 @@ final class StreamingTranscriber: @unchecked Sendable {
++        var streamBase: Int?            // where this stream's first sample sits in the voice buffer
++        var segStart = 0                // first sample of speechSamples, counted from the stream's start
+ 
+         outerLoop: for await buffer in stream {
+             bufferCount += 1
+@@ -73,6 +102,10 @@ final class StreamingTranscriber: @unchecked Sendable {
+                 diagLog("[\(speaker.rawValue)] samples: count=\(samples.count) max=\(maxVal)")
+             }
+ 
++            if let voiceBuffer {
++                let at = voiceBuffer.append(samples)
++                if streamBase == nil { streamBase = at }
++            }
+             vadBuffer.append(contentsOf: samples)
+ 
+             while vadBuffer.count >= Self.vadChunkSize {
+@@ -96,7 +129,9 @@ final class StreamingTranscriber: @unchecked Sendable {
                          switch event.kind {
                          case .speechStart:
                              isSpeaking = true
 -                            speechSamples.removeAll(keepingCapacity: true)
++                            segStart = totalVADSamples - Self.vadChunkSize - recent.count
 +                            speechSamples = recent      // keep the onset the detector was late for
 +                            recent.removeAll(keepingCapacity: true)
                              onSpeechStart?()
                              diagLog("[\(self.speaker.rawValue)] speech start")
  
-@@ -118,13 +142,19 @@ final class StreamingTranscriber: @unchecked Sendable {
+@@ -106,7 +141,7 @@ final class StreamingTranscriber: @unchecked Sendable {
+                             if speechSamples.count > 8000 {
+                                 let segment = speechSamples
+                                 speechSamples.removeAll(keepingCapacity: true)
+-                                if await !transcribeSegment(segment) {
++                                if await !transcribeSegment(segment, at: (streamBase ?? 0) + segStart) {
+                                     consecutiveErrors += 1
+                                     if consecutiveErrors > 10 { break outerLoop }
+                                 } else {
+@@ -118,14 +153,22 @@ final class StreamingTranscriber: @unchecked Sendable {
                          }
                      }
  
@@ -538,17 +732,56 @@ index c3209f6..0e1b461 100644
 -                        if speechSamples.count >= Self.flushInterval {
 -                            let segment = speechSamples
 -                            speechSamples.removeAll(keepingCapacity: true)
+-                            if await !transcribeSegment(segment) {
 +                        // Long unbroken speech: transcribe up to the quietest recent moment and
 +                        // carry the rest into the next piece, so no audio is dropped.
 +                        if speechSamples.count >= Self.maxSegment {
 +                            let cut = Self.quietestSplit(speechSamples)
 +                            let segment = Array(speechSamples[..<cut])
 +                            speechSamples = Array(speechSamples[cut...])
-                             if await !transcribeSegment(segment) {
++                            let at = (streamBase ?? 0) + segStart
++                            segStart += cut
++                            if await !transcribeSegment(segment, at: at) {
                                  consecutiveErrors += 1
                                  if consecutiveErrors > 10 { break outerLoop }
+                             } else {
+@@ -142,18 +185,31 @@ final class StreamingTranscriber: @unchecked Sendable {
+         }
+ 
+         if speechSamples.count > 8000 {
+-            _ = await transcribeSegment(speechSamples)
++            _ = await transcribeSegment(speechSamples, at: (streamBase ?? 0) + segStart)
+         }
+ 
+         return consecutiveErrors > 10
+     }
+ 
+     /// Returns `true` on success, `false` on ASR error.
+-    private func transcribeSegment(_ samples: [Float]) async -> Bool {
++    private func transcribeSegment(_ samples: [Float], at start: Int = 0) async -> Bool {
+         do {
+-            let text = try await asrBackend.transcribe(samples, source: audioSource, onPartial: onPartial)
++            let keep = voiceBuffer?.isEnabled ?? false
++            let text: String
++            var tokens: [(token: String, start: Double, end: Double)]?
++            if keep {
++                (text, tokens) = try await asrBackend.transcribeTimed(samples, source: audioSource, onPartial: onPartial)
++            } else {
++                text = try await asrBackend.transcribe(samples, source: audioSource, onPartial: onPartial)
++            }
+             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+             guard !trimmed.isEmpty else { return true }
++            if keep {
++                let offset = Double(start) / Double(RemoteVoiceBuffer.sampleRate)
++                voiceBuffer?.add(.init(
++                    start: start, end: start + samples.count, text: trimmed,
++                    wordTimes: tokens.flatMap { VoiceSeparation.wordTimes(tokens: $0, text: trimmed, offset: offset) }))
++            }
+             log.info("[\(self.speaker.rawValue)] transcribed: \(trimmed.prefix(80))")
+             onFinal(trimmed)
+             return true
 diff --git a/HushScribe/Sources/HushScribe/Transcription/TranscriptionEngine.swift b/HushScribe/Sources/HushScribe/Transcription/TranscriptionEngine.swift
-index 96acd1a..17875f4 100644
+index 96acd1a..eacdffa 100644
 --- a/HushScribe/Sources/HushScribe/Transcription/TranscriptionEngine.swift
 +++ b/HushScribe/Sources/HushScribe/Transcription/TranscriptionEngine.swift
 @@ -1,6 +1,12 @@
@@ -564,7 +797,16 @@ index 96acd1a..17875f4 100644
  import Observation
  import WhisperKit
  import os
-@@ -88,6 +94,18 @@ final class TranscriptionEngine {
+@@ -53,6 +59,8 @@ final class TranscriptionEngine {
+     private(set) var isSpeechDetected: Bool = false
+ 
+     private let systemCapture = SystemAudioCapture()
++    /// local-meeting-ai: the other side's sound, in memory only, to tell its voices apart at the end.
++    nonisolated let remoteVoices = RemoteVoiceBuffer()
+     private let micCapture = MicCapture()
+     private let transcriptStore: TranscriptStore
+ 
+@@ -88,6 +96,18 @@ final class TranscriptionEngine {
  
      /// Shared FluidAudio instances
      private var asrManager: AsrManager?
@@ -583,7 +825,7 @@ index 96acd1a..17875f4 100644
      private var micVadManager: VadManager?
      private var sysVadManager: VadManager?
  
-@@ -111,8 +129,8 @@ final class TranscriptionEngine {
+@@ -111,8 +131,8 @@ final class TranscriptionEngine {
  
      init(transcriptStore: TranscriptStore) {
          self.transcriptStore = transcriptStore
@@ -594,7 +836,7 @@ index 96acd1a..17875f4 100644
      }
  
      /// Download and cache models without starting a recording session.
-@@ -125,7 +143,7 @@ final class TranscriptionEngine {
+@@ -125,7 +145,7 @@ final class TranscriptionEngine {
          // Step 1: Download files to disk. This is the only step that determines
          // whether models are "downloaded" — in-memory loading is a separate concern.
          do {
@@ -603,7 +845,7 @@ index 96acd1a..17875f4 100644
                  Task { @MainActor [weak self] in
                      guard let self else { return }
                      switch progress.phase {
-@@ -153,7 +171,7 @@ final class TranscriptionEngine {
+@@ -153,7 +173,7 @@ final class TranscriptionEngine {
          // If this fails, files are already on disk — mark ready and let start() retry.
          diagLog("[ENGINE] models downloaded; loading into memory...")
          do {
@@ -612,7 +854,7 @@ index 96acd1a..17875f4 100644
              assetStatus = "Initializing ASR..."
              let asr = AsrManager(config: .default)
              try await asr.loadModels(models)
-@@ -180,8 +198,8 @@ final class TranscriptionEngine {
+@@ -180,8 +200,8 @@ final class TranscriptionEngine {
      func isModelDownloaded(_ model: TranscriptionModel) -> Bool {
          switch model {
          case .parakeet:
@@ -623,7 +865,7 @@ index 96acd1a..17875f4 100644
          case .whisperBase, .whisperLargeV3:
              guard let modelID = model.whisperModelID else { return false }
              return FileManager.default.fileExists(atPath: Self.whisperCacheURL(for: modelID).path)
-@@ -207,7 +225,7 @@ final class TranscriptionEngine {
+@@ -207,7 +227,7 @@ final class TranscriptionEngine {
          guard !isRunning else { return }
          switch model {
          case .parakeet:
@@ -632,7 +874,15 @@ index 96acd1a..17875f4 100644
              try? FileManager.default.removeItem(at: cacheDir)
              asrManager = nil
              micVadManager = nil
-@@ -351,6 +369,7 @@ final class TranscriptionEngine {
+@@ -262,6 +282,7 @@ final class TranscriptionEngine {
+ 
+         isRunning = true
+         isPaused = false
++        remoteVoices.begin(enabled: UserDefaults.standard.object(forKey: "lmaSeparateRemoteVoices") as? Bool ?? true)
+ 
+         // Load ASR backend and VAD managers based on selected model.
+         let asrBackend: any ASRBackend
+@@ -351,6 +372,7 @@ final class TranscriptionEngine {
          } else {
              // Parakeet path: preserve the original loading order — ASR first, then VAD.
              // VadManager depends on the FluidAudio model bundle being available.
@@ -640,7 +890,7 @@ index 96acd1a..17875f4 100644
              if asrManager == nil || micVadManager == nil || sysVadManager == nil {
                  guard modelDownloadState == .ready else {
                      lastError = "Models not downloaded. Please download the model first."
-@@ -361,7 +380,7 @@ final class TranscriptionEngine {
+@@ -361,7 +383,7 @@ final class TranscriptionEngine {
                  assetStatus = "Loading models..."
                  diagLog("[ENGINE-1] loading FluidAudio ASR models from cache...")
                  do {
@@ -649,7 +899,56 @@ index 96acd1a..17875f4 100644
                      assetStatus = "Initializing ASR..."
                      let asr = AsrManager(config: .default)
                      try await asr.loadModels(models)
-@@ -833,6 +852,7 @@ final class TranscriptionEngine {
+@@ -443,6 +465,16 @@ final class TranscriptionEngine {
+             }
+         }
+ 
++        // local-meeting-ai: the capture may have been stopped while the lines above were waiting.
++        // Without this check the stream just opened would stay open with nothing to close it.
++        guard isRunning else {
++            micTask?.cancel(); micTask = nil
++            sysTask?.cancel(); sysTask = nil
++            await systemCapture.stop()
++            micCapture.stop()
++            return
++        }
++
+         // 5. Start system audio transcription
+         if let sysStream = sysStreams?.systemAudio {
+             let sysTranscriber = StreamingTranscriber(
+@@ -450,6 +482,7 @@ final class TranscriptionEngine {
+                 vadManager: sysVadManager,
+                 speaker: .them,
+                 audioSource: .system,
++                voiceBuffer: remoteVoices,
+                 onSpeechStart: { [weak self] in
+                     Task { @MainActor in self?.isSpeechDetected = true }
+                 },
+@@ -629,12 +662,23 @@ final class TranscriptionEngine {
+             sysStreams = nil
+         }
+ 
++        // local-meeting-ai: the capture may have been stopped while the lines above were waiting.
++        // Without this check the stream just opened would stay open with nothing to close it.
++        guard isRunning else {
++            micTask?.cancel(); micTask = nil
++            sysTask?.cancel(); sysTask = nil
++            await systemCapture.stop()
++            micCapture.stop()
++            return
++        }
++
+         if let sysStream = sysStreams?.systemAudio {
+             let sysTranscriber = StreamingTranscriber(
+                 asrBackend: backend,
+                 vadManager: sysVadManager,
+                 speaker: .them,
+                 audioSource: .system,
++                voiceBuffer: remoteVoices,
+                 onSpeechStart: { [weak self] in Task { @MainActor in self?.isSpeechDetected = true } },
+                 onPartial: { text in Task { @MainActor in store.volatileThemText = text } },
+                 onFinal: { [weak self] text in
+@@ -833,6 +877,7 @@ final class TranscriptionEngine {
              }
          } else {
              // Parakeet
@@ -657,7 +956,7 @@ index 96acd1a..17875f4 100644
              if asrManager == nil || micVadManager == nil {
                  guard modelDownloadState == .ready else {
                      lastError = "Models not downloaded."
-@@ -840,7 +860,7 @@ final class TranscriptionEngine {
+@@ -840,7 +885,7 @@ final class TranscriptionEngine {
                  }
                  assetStatus = "Loading models..."
                  do {
@@ -666,8 +965,313 @@ index 96acd1a..17875f4 100644
                      let asr = AsrManager(config: .default)
                      try await asr.loadModels(models)
                      asrManager = asr
+@@ -1065,6 +1110,32 @@ final class TranscriptionEngine {
+         }
+     }
+ 
++    /// local-meeting-ai: tells the voices on the other side of the call apart, from the sound
++    /// kept in memory during the call (never on disk). Nil when there is nothing to tell apart.
++    nonisolated func separateRemoteVoices() async -> [VoiceSeparation.Labelled]? {
++        let (audio, pieces) = remoteVoices.take()
++        let seconds = audio.count / RemoteVoiceBuffer.sampleRate
++        guard seconds >= 20, pieces.count >= 2 else {
++            diagLog("[VOICES] skipped: \(seconds)s, \(pieces.count) pieces")
++            return nil
++        }
++        do {
++            let started = Date()
++            let diarizer = OfflineDiarizerManager(config: VoiceSeparation.diarizerConfig())
++            try await diarizer.prepareModels()
++            let result = try await diarizer.process(audio: audio)
++            let segments = result.segments.map {
++                (speakerId: $0.speakerId, startTime: $0.startTimeSeconds, endTime: $0.endTimeSeconds)
++            }
++            let labelled = VoiceSeparation.label(pieces: pieces, segments: segments)
++            diagLog("[VOICES] \(seconds)s of sound, \(segments.count) segments, \(Set(segments.map(\.speakerId)).count) voices, \(Int(Date().timeIntervalSince(started)))s, relabel=\(labelled != nil)")
++            return labelled
++        } catch {
++            diagLog("[VOICES] failed: \(error.localizedDescription)")
++            return nil
++        }
++    }
++
+     /// Run offline diarization on the buffered system audio.
+     /// Returns speaker segments (speakerId, startTime, endTime) or nil if no audio was buffered.
+     nonisolated func runPostSessionDiarization() async -> [(speakerId: String, startTime: Float, endTime: Float)]? {
+diff --git a/HushScribe/Sources/HushScribe/Transcription/VoiceSeparation.swift b/HushScribe/Sources/HushScribe/Transcription/VoiceSeparation.swift
+new file mode 100644
+index 0000000..a2e1d15
+--- /dev/null
++++ b/HushScribe/Sources/HushScribe/Transcription/VoiceSeparation.swift
+@@ -0,0 +1,266 @@
++import FluidAudio
++import Foundation
++
++// local-meeting-ai: telling the people on the other side of a call apart.
++//
++// The other side's sound is held in memory while the call lasts and is thrown away when
++// the call ends. It is never written to disk. When the call stops, the voices are grouped
++// ("Speaker 2", "Speaker 3", ...) and the transcript's "Them" lines get those labels.
++
++/// The other side of a call: its sound (in memory only) and where each transcribed piece sits in it.
++final class RemoteVoiceBuffer: @unchecked Sendable {
++    struct Piece: Sendable {
++        let start: Int              // first sample of the piece
++        let end: Int                // one past its last sample
++        let text: String
++        let wordTimes: [WordTime]?  // seconds from the start of the call, one per word of `text`
++    }
++
++    struct WordTime: Sendable, Equatable { var start: Double; var end: Double }
++
++    static let sampleRate = 16_000
++    /// Four hours (about 460 MB). Past that the rest of the call keeps the label "Them".
++    static let maxSamples = sampleRate * 60 * 60 * 4
++
++    private let lock = NSLock()
++    private var samples: [Int16] = []
++    private var total = 0
++    private var pieces: [Piece] = []
++    private var enabled = false
++
++    /// Start of a call: forget anything left over.
++    func begin(enabled: Bool) {
++        lock.lock(); defer { lock.unlock() }
++        samples = []; pieces = []; total = 0
++        self.enabled = enabled
++    }
++
++    var isEnabled: Bool { lock.lock(); defer { lock.unlock() }; return enabled }
++
++    /// Adds sound and returns the position of its first sample.
++    @discardableResult
++    func append(_ new: [Float]) -> Int {
++        lock.lock(); defer { lock.unlock() }
++        let at = total
++        total += new.count
++        guard enabled, at == samples.count, samples.count + new.count <= Self.maxSamples else { return at }
++        samples.reserveCapacity(samples.count + new.count)
++        for v in new { samples.append(Int16(max(-1, min(1, v)) * 32767)) }
++        return at
++    }
++
++    func add(_ piece: Piece) {
++        lock.lock(); defer { lock.unlock() }
++        if enabled { pieces.append(piece) }
++    }
++
++    /// End of a call: hands over what was kept and forgets it.
++    func take() -> (audio: [Float], pieces: [Piece]) {
++        lock.lock(); defer { lock.unlock() }
++        let audio = samples.map { Float($0) / 32767 }
++        let p = pieces
++        samples = []; pieces = []; total = 0
++        return (audio, p)
++    }
++}
++
++enum VoiceSeparation {
++    typealias Segment = (speakerId: String, startTime: Float, endTime: Float)
++
++    struct Part: Equatable, Sendable {
++        let speaker: String?        // nil: could not tell, stays "Them"
++        let text: String
++        /// How long before the end of the whole piece this part ended, so that each part of a
++        /// split piece gets its own time in the transcript.
++        var secondsEarlier: Double = 0
++    }
++
++    struct Labelled: Sendable {
++        let text: String
++        let parts: [Part]
++    }
++
++    /// How alike two stretches of sound must be to count as one person (0 to 1). The library's own
++    /// 0.6 put four to six clearly different voices into one or two groups in tests; 0.75 to 0.9 kept
++    /// them apart. `defaults write com.drcursor.hushscribe lmaVoiceThreshold 0.85` changes it.
++    static var threshold: Double {
++        let v = UserDefaults.standard.double(forKey: "lmaVoiceThreshold")
++        return v >= 0.5 && v <= 0.95 ? v : 0.8
++    }
++
++    static func diarizerConfig() -> OfflineDiarizerConfig {
++        var config = OfflineDiarizerConfig.default
++        config.clustering.threshold = threshold
++        return config
++    }
++
++    /// A voice heard for less than this in total is treated as noise, not as a person.
++    static let minSpeakerSeconds: Float = 4
++    /// A change of speaker inside one piece counts only if both sides have at least this many words.
++    static let minRunWords = 4
++
++    /// One time span per word of `text`, from the recogniser's token times. Nil when they do not line up.
++    static func wordTimes(tokens: [(token: String, start: Double, end: Double)], text: String, offset: Double) -> [RemoteVoiceBuffer.WordTime]? {
++        var words: [RemoteVoiceBuffer.WordTime] = []
++        var open = false
++        for t in tokens {
++            for c in t.token.replacingOccurrences(of: "▁", with: " ") {
++                if c == " " || c == "\n" { open = false; continue }
++                if open { words[words.count - 1].end = max(words[words.count - 1].end, offset + t.end) }
++                else { words.append(.init(start: offset + t.start, end: offset + t.end)); open = true }
++            }
++        }
++        let n = text.split(whereSeparator: { $0 == " " || $0 == "\n" }).count
++        guard n > 0, words.count == n else { return nil }
++        return words
++    }
++
++    /// Without token times: words spread over the piece in proportion to their length.
++    static func spreadWords(_ words: [String], from a: Double, to b: Double) -> [RemoteVoiceBuffer.WordTime] {
++        let total = Double(max(1, words.reduce(0) { $0 + $1.count + 1 }))
++        var at = 0.0
++        return words.map { w in
++            let s = a + (b - a) * at / total
++            at += Double(w.count + 1)
++            return .init(start: s, end: a + (b - a) * at / total)
++        }
++    }
++
++    /// Voices in order of first appearance become "Speaker 2", "Speaker 3", ... ("You" is speaker 1).
++    /// Voices heard only for a moment are left out.
++    static func names(for segments: [Segment]) -> [String: String] {
++        var seconds: [String: Float] = [:]
++        for s in segments { seconds[s.speakerId, default: 0] += max(0, s.endTime - s.startTime) }
++        var out: [String: String] = [:]
++        var n = 2
++        for s in segments.sorted(by: { $0.startTime < $1.startTime })
++        where out[s.speakerId] == nil && (seconds[s.speakerId] ?? 0) >= minSpeakerSeconds {
++            out[s.speakerId] = "Speaker \(n)"; n += 1
++        }
++        return out
++    }
++
++    private static func speaker(at t: Double, _ segments: [Segment], _ names: [String: String]) -> String? {
++        var best: String?
++        var bestGap = 1.5
++        for s in segments {
++            guard let name = names[s.speakerId] else { continue }
++            if t >= Double(s.startTime) && t <= Double(s.endTime) { return name }
++            let gap = min(abs(t - Double(s.startTime)), abs(t - Double(s.endTime)))
++            if gap < bestGap { bestGap = gap; best = name }
++        }
++        return best
++    }
++
++    private static func mainSpeaker(from a: Double, to b: Double, _ segments: [Segment], _ names: [String: String]) -> String? {
++        var seconds: [String: Double] = [:]
++        for s in segments {
++            guard let name = names[s.speakerId] else { continue }
++            let overlap = min(b, Double(s.endTime)) - max(a, Double(s.startTime))
++            if overlap > 0 { seconds[name, default: 0] += overlap }
++        }
++        if let top = seconds.max(by: { $0.value < $1.value }) { return top.key }
++        return speaker(at: (a + b) / 2, segments, names)
++    }
++
++    /// Who said one transcribed piece. A piece in which the speaker changes is split there.
++    static func label(_ piece: RemoteVoiceBuffer.Piece, segments: [Segment], names: [String: String]) -> [Part] {
++        let rate = Double(RemoteVoiceBuffer.sampleRate)
++        let from = Double(piece.start) / rate, to = Double(piece.end) / rate
++        let whole = mainSpeaker(from: from, to: to, segments, names)
++        let words = piece.text.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init)
++        guard words.count >= 2 * minRunWords else { return [Part(speaker: whole, text: piece.text)] }
++        var times = piece.wordTimes ?? []
++        if times.count != words.count { times = spreadWords(words, from: from, to: to) }
++
++        var who: [String?] = times.map { mainSpeaker(from: $0.start, to: max($0.end, $0.start + 0.05), segments, names) }
++        // A word nobody was heard on takes the speaker of the word before it.
++        var last: String? = who.first(where: { $0 != nil }) ?? nil
++        for i in who.indices { if let w = who[i] { last = w } else { who[i] = last } }
++        guard who.contains(where: { $0 != nil }) else { return [Part(speaker: whole, text: piece.text)] }
++
++        // Runs of words by the same speaker; short runs are folded into a neighbour.
++        var runs: [(speaker: String?, from: Int, to: Int)] = []
++        func tidy() {
++            var merged: [(speaker: String?, from: Int, to: Int)] = []
++            for r in runs where r.to > r.from {
++                if let m = merged.last, m.speaker == r.speaker { merged[merged.count - 1].to = r.to } else { merged.append(r) }
++            }
++            runs = merged
++        }
++        for i in who.indices { runs.append((who[i], i, i + 1)) }
++        tidy()
++        while runs.count > 1, let i = runs.indices.min(by: { runs[$0].to - runs[$0].from < runs[$1].to - runs[$1].from }),
++              runs[i].to - runs[i].from < minRunWords {
++            let left = i > 0 ? runs[i - 1].to - runs[i - 1].from : -1
++            let right = i < runs.count - 1 ? runs[i + 1].to - runs[i + 1].from : -1
++            if left >= right { runs[i - 1].to = runs[i].to } else { runs[i + 1].from = runs[i].from }
++            runs[i].to = runs[i].from
++            tidy()
++        }
++
++        // People change at a pause, usually at the end of a sentence: move each change to the
++        // most likely such place within three words of where the voices say it is.
++        if runs.count > 1 {
++            for r in 1..<runs.count {
++                let cut = runs[r].from
++                let lo = max(runs[r - 1].from + 1, cut - 3), hi = min(runs[r].to - 1, cut + 3)
++                guard lo <= hi else { continue }
++                func score(_ k: Int) -> Double {
++                    var s = max(0, times[k].start - times[k - 1].end)
++                    if let c = words[k - 1].last { s += ".?!".contains(c) ? 0.4 : (",;:".contains(c) ? 0.1 : 0) }
++                    return s - 0.02 * Double(abs(k - cut))
++                }
++                let best = (lo...hi).max(by: { score($0) < score($1) }) ?? cut
++                runs[r - 1].to = best; runs[r].from = best
++            }
++            tidy()
++        }
++        let end = times[times.count - 1].end
++        return runs.map {
++            Part(speaker: $0.speaker, text: words[$0.from..<$0.to].joined(separator: " "),
++                 secondsEarlier: max(0, end - times[$0.to - 1].end))
++        }
++    }
++
++    /// Labels for every piece, or nil when fewer than two voices were found (nothing to tell apart).
++    static func label(pieces: [RemoteVoiceBuffer.Piece], segments: [Segment]) -> [Labelled]? {
++        let names = names(for: segments)
++        guard names.count >= 2 else { return nil }
++        return pieces.map { Labelled(text: $0.text, parts: label($0, segments: segments, names: names)) }
++    }
++
++    /// A clock time "HH:mm:ss" moved back by some seconds.
++    static func earlier(_ time: String, by seconds: Double) -> String {
++        let p = time.split(separator: ":").compactMap { Int($0) }
++        guard p.count == 3, seconds >= 0.5 else { return time }
++        let s = ((p[0] * 3600 + p[1] * 60 + p[2] - Int(seconds.rounded())) % 86_400 + 86_400) % 86_400
++        return String(format: "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
++    }
++
++    /// The transcript with its "Them" lines relabelled. Lines are matched to pieces in order, by their text.
++    static func rewrite(_ content: String, with labelled: [Labelled]) -> (content: String, speakers: Set<String>) {
++        guard let regex = try? NSRegularExpression(pattern: #"\*\*Them\*\* \((\d{2}:\d{2}:\d{2})\)\n([^\n]*)\n"#) else {
++            return (content, [])
++        }
++        let ns = content as NSString
++        var out = ""
++        var cursor = 0
++        var next = 0
++        var speakers: Set<String> = []
++        for m in regex.matches(in: content, range: NSRange(location: 0, length: ns.length)) {
++            let time = ns.substring(with: m.range(at: 1))
++            let text = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
++            guard let j = (next..<min(next + 8, labelled.count)).first(where: { labelled[$0].text == text }) else { continue }
++            next = j + 1
++            out += ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor))
++            out += labelled[j].parts.map { part -> String in
++                if let s = part.speaker { speakers.insert(s) }
++                return "**\(part.speaker ?? "Them")** (\(earlier(time, by: part.secondsEarlier)))\n\(part.text)\n"
++            }.joined(separator: "\n")
++            cursor = m.range.location + m.range.length
++        }
++        out += ns.substring(from: cursor)
++        return (out, speakers)
++    }
++}
 diff --git a/HushScribe/Sources/HushScribe/Views/ContentView.swift b/HushScribe/Sources/HushScribe/Views/ContentView.swift
-index 7ef9c29..e248490 100644
+index 7ef9c29..dfcbccc 100644
 --- a/HushScribe/Sources/HushScribe/Views/ContentView.swift
 +++ b/HushScribe/Sources/HushScribe/Views/ContentView.swift
 @@ -180,7 +180,8 @@ struct ContentView: View {
@@ -700,6 +1304,23 @@ index 7ef9c29..e248490 100644
              }
              .font(.system(size: 11))
              .buttonStyle(.plain)
+@@ -691,7 +692,15 @@ struct ContentView: View {
+             await sessionStore.endSession()
+             await transcriptLogger.endSession()
+ 
+-            if wasCallCapture || wasFileImport {
++            if wasCallCapture {
++                // local-meeting-ai: voices are told apart from sound kept in memory; names are
++                // given in the Meeting Notes window, so no naming sheet here.
++                transcriptionEngine.assetStatus = "Telling voices apart..."
++                if let labelled = await transcriptionEngine.separateRemoteVoices() {
++                    await transcriptLogger.rewriteWithVoices(labelled)
++                }
++            }
++            if wasFileImport {
+                 transcriptionEngine.assetStatus = "Identifying speakers..."
+                 let segments: [(speakerId: String, startTime: Float, endTime: Float)]?
+                 if wasCallCapture {
 diff --git a/HushScribe/Sources/HushScribe/Views/OnboardingView.swift b/HushScribe/Sources/HushScribe/Views/OnboardingView.swift
 index 613019a..29caa4f 100644
 --- a/HushScribe/Sources/HushScribe/Views/OnboardingView.swift

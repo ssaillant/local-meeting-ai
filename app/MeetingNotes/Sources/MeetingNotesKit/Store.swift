@@ -15,7 +15,10 @@ enum Tab: String, CaseIterable, Identifiable {
     case notes = "Notes"
     case analysis = "Analysis"
     case transcript = "Transcript"
+    case timing = "Timing"
     var id: String { rawValue }
+    /// The three tabs a model writes; the transcript and its timing need no notes.
+    var isNotes: Bool { self == .summary || self == .notes || self == .analysis }
 }
 
 /// A notes job waiting for the one in progress to finish (the Mac runs one model at a time).
@@ -159,7 +162,7 @@ final class AppState: ObservableObject {
                 if self.selection == path {
                     self.detail = d
                     self.detailLoading = false
-                    if d?.notes == nil && self.tab != .transcript { self.tab = .summary }
+                    if d?.notes == nil && self.tab.isNotes { self.tab = .summary }
                 }
             }
         }

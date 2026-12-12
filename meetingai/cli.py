@@ -506,7 +506,8 @@ def cmd_show_json(cfg: Config, a) -> int:
     try:
         path = resolve_transcript(cfg, a.transcript)
         # Shown tidied (the file itself is untouched): the same text the notes are made from.
-        tr = cleanup.prepare(parse_file(path), cleanup.load_glossary(cfg.config_dir / "glossary.txt"))
+        raw = parse_file(path)
+        tr = cleanup.prepare(raw, cleanup.load_glossary(cfg.config_dir / "glossary.txt"))
     except (FileNotFoundError, InvalidTranscript) as exc:
         print(json.dumps({"error": str(exc)}))
         return 2
@@ -531,6 +532,8 @@ def cmd_show_json(cfg: Config, a) -> int:
         "notes": notes, "notes_markdown": notes_md,
         "models_done": models_done}, names)
     doc["speaker_labels"] = [{"label": l, "name": names.get(l, "")} for l in tr.speakers if l != cleanup.ASIDE]
+    from . import timing
+    doc["timing"] = timing.measure(raw, names)
     print(json.dumps(doc))
     return 0
 

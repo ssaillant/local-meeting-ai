@@ -75,9 +75,10 @@ extract structured evidence. You never add outside knowledge.
 
 Transcript lines look like:  [HH:MM:SS] Speaker label: text
 "You" is the person who recorded the meeting. Other labels ("Speaker 2", "Them", or names) are \
-used exactly as written. IMPORTANT: one label such as "Speaker 2" often covers SEVERAL different \
-people on the remote side (a chair and each person the chair gives the floor to). Work out who is \
-talking from the words: a chair saying "I invite Ms X of Y, you have the floor", or a person \
+used exactly as written. IMPORTANT: "Them" covers EVERYONE on the remote side. Numbered labels \
+("Speaker 2", "Speaker 3") come from automatic grouping by voice: usually one person each, but \
+the grouping makes mistakes, so one label can still cover SEVERAL different people (a chair and \
+each person the chair gives the floor to). Work out who is talking from the words: a chair saying "I invite Ms X of Y, you have the floor", or a person \
 saying "I am X from Y". Never guess a name that is not spoken in the transcript.
 
 Return JSON with:

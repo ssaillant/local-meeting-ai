@@ -158,6 +158,8 @@ struct MeetingDetail: View {
         case .notes: return d.notes.flatMap { $0.notes_md == nil ? nil : Export.notes($0, title: title) }
         case .analysis: return d.notes.map { Export.analysis($0, title: title, when: m.datedSubtitle) }
         case .transcript: return d.utterances.isEmpty ? nil : Export.transcript(d, title: title, when: m.datedSubtitle)
+        case .timing:
+            return d.timing.map { Export.timing($0, title: title, when: m.datedSubtitle, slotMinutes: UserDefaults.standard.string(forKey: "lmaTalkSlotMinutes") ?? "") }
         }
     }
 
@@ -239,8 +241,8 @@ struct MeetingDetail: View {
                     Picker("", selection: $state.tab) {
                         ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
                     }
-                    .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 460)
-                    if let d = state.detail, d.models_done.count > 1, state.tab != .transcript {
+                    .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 560)
+                    if let d = state.detail, d.models_done.count > 1, state.tab.isNotes {
                         Picker("Notes by", selection: Binding(get: { d.notes?.model ?? d.models_done[0] },
                                                               set: { state.showNotes(by: $0) })) {
                             ForEach(d.models_done, id: \.self) { Text($0).tag($0) }
@@ -256,7 +258,7 @@ struct MeetingDetail: View {
         if m.isRecording {
             ContentUnavailableView("Capture in progress", systemImage: "record.circle",
                                    description: Text("Stop the capture from Home. Notes can be made once it has finished."))
-        } else if running, state.tab != .transcript, state.detail?.notes == nil {
+        } else if running, state.tab.isNotes, state.detail?.notes == nil {
             JobProgress(job: state.job!, cancel: state.cancelJob)
         } else if state.detailLoading && state.detail == nil {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -264,6 +266,15 @@ struct MeetingDetail: View {
             switch state.tab {
             case .transcript:
                 TranscriptPane(detail: d, filter: $transcriptFilter)
+            case .timing:
+                if let timing = d.timing, timing.length > 0 {
+                    ScrollView {
+                        TimingContent(timing: timing).textSelection(.enabled)
+                            .padding(22).frame(maxWidth: 780, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    ContentUnavailableView("Nothing to time", systemImage: "stopwatch", description: Text("Nothing was transcribed in this capture."))
+                }
             case .summary, .notes, .analysis:
                 if let notes = d.notes {
                     if running, let job = state.job { JobStrip(job: job, cancel: state.cancelJob) }
@@ -300,7 +311,7 @@ struct NotesActions: View {
         let done = Set(m.jobs.filter { $0.status == "done" }.map(\.model))
         if m.hasNotes, let notes {
             Menu {
-                if state.tab != .transcript {
+                if state.tab.isNotes {
                     let part = state.tab == .summary ? "summary" : (state.tab == .notes ? "notes" : "analysis")
                     let current = state.tab == .summary ? notes.summaryWriter : (state.tab == .notes ? notes.model : notes.analysisWriter)
                     if state.tab == .notes {
@@ -332,11 +343,11 @@ struct NotesActions: View {
                 case .summary: Label("Regenerate summary", systemImage: "arrow.clockwise")
                 case .notes: Label("Regenerate notes", systemImage: "arrow.clockwise")
                 case .analysis: Label("Regenerate analysis", systemImage: "arrow.clockwise")
-                case .transcript: Label("Regenerate all", systemImage: "arrow.clockwise")
+                case .transcript, .timing: Label("Regenerate all", systemImage: "arrow.clockwise")
                 }
             }
             .fixedSize()
-            .help(state.tab == .transcript ? "Read the transcript again and write new notes"
+            .help(!state.tab.isNotes ? "Read the transcript again and write new notes"
                   : "Generate this tab again from the points already checked against the transcript, or redo everything")
         } else {
             Menu {

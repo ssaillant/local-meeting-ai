@@ -390,3 +390,53 @@ class LoudspeakerEcho(unittest.TestCase):
         self.assertEqual(len(mine), 1)
         self.assertIn("write down the template idea", mine[0].text)
         self.assertFalse(any(u.speaker == cleanup.ASIDE for u in clean.utterances))
+
+
+class Timing(unittest.TestCase):
+    """Speaking time and pace are worked out from the clock times of a synthetic transcript."""
+
+    def rehearsal(self):
+        # A talk in three parts at 150 words a minute (30 words every 12 s), with silences of
+        # 20 s and 9 s between the parts. Part lengths: 60 s, 48 s, 36 s.
+        body = synthetic.HEADER.format(hhmm="10:00", duration="03:00")
+        t = 10 * 3600
+        for n, wait in ((5, 20), (4, 9), (3, 0)):
+            for _ in range(n):
+                t += 12
+                body += "**You** (%s)\n%s\n\n" % (synthetic.fmt(t), " ".join(["harbour"] * 30))
+            t += wait
+        return transcript.parse_text(body)
+
+    def test_rehearsal_parts_pace_and_pauses(self):
+        from meetingai import timing
+        r = timing.measure(self.rehearsal())
+        self.assertTrue(r["solo"])
+        self.assertEqual(len(r["parts"]), 3)
+        for part, want in zip(r["parts"], (60, 48, 36)):
+            self.assertAlmostEqual(part["seconds"], want, delta=4)
+            self.assertAlmostEqual(part["wpm"], 150, delta=15)
+        self.assertAlmostEqual(r["length"], 60 + 20 + 48 + 9 + 36, delta=4)
+        self.assertAlmostEqual(r["wpm"], 150, delta=10)
+        self.assertEqual([p["seconds"] for p in r["pauses"]][0], max(p["seconds"] for p in r["pauses"]))
+        self.assertAlmostEqual(r["pauses"][0]["seconds"], 20, delta=4)
+        self.assertEqual(r["words"], 12 * 30)
+
+    def test_meeting_gives_shares_not_parts(self):
+        from meetingai import timing
+        # Each speaker has words of their own, so nothing is taken for loudspeaker echo.
+        body = synthetic.HEADER.format(hhmm="10:00", duration="05:00")
+        for i in range(30):
+            who = ("You", "Speaker 2", "Speaker 3")[i % 3]
+            body += "**%s** (%s)\n%s\n\n" % (who, synthetic.fmt(36000 + i * 10), " ".join([who.split()[-1].lower() + "word"] * 20))
+        tr = transcript.parse_text(body)
+        r = timing.measure(tr, {"Speaker 2": "Ana"})
+        self.assertFalse(r["solo"])
+        self.assertEqual(r["parts"], [])
+        self.assertEqual([s["label"] for s in r["speakers"]], ["You", "Ana", "Speaker 3"])
+        self.assertAlmostEqual(sum(s["share"] for s in r["speakers"]), 100, delta=2)
+
+    def test_empty_transcript(self):
+        from meetingai import timing
+        tr = transcript.parse_text(synthetic.make(1))
+        tr.utterances.clear()
+        self.assertEqual(timing.measure(tr)["length"], 0)
