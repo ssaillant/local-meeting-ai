@@ -248,3 +248,11 @@ script spoken by two macOS voices through the laptop speakers) while HushScribe
   minute is measured within 4 s per part and 10% on pace.
 - Not verified: a real rehearsal. Clock times are to the second and mark the end of each
   transcribed piece, so parts and pauses are estimates good to a few seconds.
+
+## 2026-12-12: names offered for numbered voices
+
+- `library.suggest_names`: one unit test on made-up labels and names (offered when a voice was
+  introduced under one name only; not for "Them", not when two names fall on one voice, not when
+  one name falls on two voices, not when the user already named the label or used the name).
+- 83 tests pass. The app builds and is installed. The badge and naming box were not looked at on
+  screen, and no real or synthetic call with introductions was run through it end to end.

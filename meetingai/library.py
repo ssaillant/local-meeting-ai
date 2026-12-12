@@ -167,6 +167,30 @@ def set_speaker_name(cfg: Config, sha: str, label: str, name: str) -> Dict[str, 
     return mine
 
 
+def suggest_names(utterances, people, names: Dict[str, str]) -> Dict[str, str]:
+    """Names to offer for numbered voice labels ("Speaker 2"), from introductions in the words.
+
+    A label gets a suggestion only when every introduction that falls on its lines gives the same
+    name and no other label was introduced under that name. Nothing is applied: the user confirms
+    each one. "Them" is never offered a name, because it can cover several people."""
+    found: Dict[str, set] = {}
+    by_ts: Dict[str, List[str]] = {}
+    for u in utterances:
+        by_ts.setdefault(u.ts, []).append(u.speaker)
+    for p in people or []:
+        name = (p.get("name") or "").strip()
+        labels = by_ts.get(p.get("ts") or "", [])
+        # Several lines can share a time (a chair's hand-over and the reply): the name is the last one's.
+        if name and labels and re.fullmatch(r"Speaker \d+", labels[-1]):
+            found.setdefault(labels[-1], set()).add(name)
+    out = {l: next(iter(n)) for l, n in found.items() if len(n) == 1 and not names.get(l)}
+    taken = {v.lower() for v in names.values()}
+    counts: Dict[str, int] = {}
+    for v in out.values():
+        counts[v.lower()] = counts.get(v.lower(), 0) + 1
+    return {l: v for l, v in out.items() if counts[v.lower()] == 1 and v.lower() not in taken}
+
+
 def apply_names(doc: dict, names: Dict[str, str]) -> dict:
     """Return the show-json document with speaker labels replaced by their names."""
     if not names:

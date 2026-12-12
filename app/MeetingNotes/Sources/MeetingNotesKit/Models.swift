@@ -194,6 +194,9 @@ struct Notes: Codable {
 struct SpeakerLabel: Codable, Hashable {
     let label: String      // as written in the transcript
     let name: String       // display name given by the user ("" if none)
+    /// A name this voice was introduced by in the transcript, offered for the user to confirm.
+    var suggested: String? = nil
+    var offer: String? { name.isEmpty && suggested?.isEmpty == false ? suggested : nil }
     var shown: String { name.isEmpty ? label : name }
 }
 

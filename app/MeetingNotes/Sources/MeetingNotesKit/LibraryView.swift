@@ -178,7 +178,8 @@ struct MeetingDetail: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Shown instead of “\(speakerEdit?.label ?? "")” for this meeting. The transcript file keeps its original label.")
+            Text((speakerEdit?.offer != nil ? "The name comes from an introduction in the transcript, and the voice grouping can be wrong: check it before saving. " : "")
+                 + "Shown instead of “\(speakerEdit?.label ?? "")” for this meeting. The transcript file keeps its original label.")
         }
     }
 
@@ -217,12 +218,18 @@ struct MeetingDetail: View {
                 Text(m.subtitle).foregroundStyle(.secondary)
                 ForEach(state.detail?.speaker_labels ?? [], id: \.self) { sp in
                     Button {
-                        speakerName = sp.name
+                        speakerName = sp.offer ?? sp.name
                         speakerEdit = sp
                     } label: {
-                        Badge(text: sp.shown, color: Palette.color(for: sp.shown, in: state.detail?.speakers ?? []))
+                        HStack(spacing: 3) {
+                            Badge(text: sp.shown, color: Palette.color(for: sp.shown, in: state.detail?.speakers ?? []))
+                            if let offer = sp.offer {
+                                Text("\(offer)?").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
                     }
-                    .buttonStyle(.plain).help("Click to name this speaker")
+                    .buttonStyle(.plain)
+                    .help(sp.offer.map { "Introduced in the transcript as \($0). Click to check and save the name." } ?? "Click to name this speaker")
                 }
             }
             .font(.callout)

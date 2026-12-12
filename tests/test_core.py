@@ -392,6 +392,37 @@ class LoudspeakerEcho(unittest.TestCase):
         self.assertFalse(any(u.speaker == cleanup.ASIDE for u in clean.utterances))
 
 
+class NameSuggestions(unittest.TestCase):
+    """Introduced names are offered for numbered voices, never applied, and only when unambiguous."""
+
+    class U:
+        def __init__(self, ts, speaker):
+            self.ts, self.speaker = ts, speaker
+
+    def test_offered_only_when_clear(self):
+        from meetingai import library
+        U = self.U
+        utts = [U("10:00:05", "You"), U("10:00:20", "Speaker 2"), U("10:01:00", "Speaker 3"),
+                U("10:02:00", "Speaker 2"), U("10:03:00", "Them"), U("10:04:00", "Speaker 4"),
+                U("10:05:00", "Speaker 4"), U("10:06:00", "Speaker 5")]
+        people = [{"name": "Mara Quill, Harbour Trust", "ts": "10:00:20"},
+                  {"name": "Mara Quill, Harbour Trust", "ts": "10:02:00"},      # same name twice: fine
+                  {"name": "Ines Dorr", "ts": "10:01:00"},
+                  {"name": "Tomas Reel", "ts": "10:03:00"},                     # "Them": never offered
+                  {"name": "Avo Lind", "ts": "10:04:00"}, {"name": "Bea Storm", "ts": "10:05:00"},  # two names, one voice
+                  {"name": "Nobody", "ts": "11:00:00"}]                         # no such line
+        got = library.suggest_names(utts, people, {})
+        self.assertEqual(got, {"Speaker 2": "Mara Quill, Harbour Trust", "Speaker 3": "Ines Dorr"})
+        # A label the user already named gets no offer, and a name already in use is not offered again.
+        self.assertEqual(library.suggest_names(utts, people, {"Speaker 2": "Mara"}), {"Speaker 3": "Ines Dorr"})
+        self.assertEqual(library.suggest_names(utts, people, {"Speaker 5": "ines dorr"}),
+                         {"Speaker 2": "Mara Quill, Harbour Trust"})
+        # The same name on two voices: the grouping or the introduction is wrong, so neither is offered.
+        twice = people + [{"name": "Ines Dorr", "ts": "10:06:00"}]
+        self.assertEqual(library.suggest_names(utts, twice, {}), {"Speaker 2": "Mara Quill, Harbour Trust"})
+        self.assertEqual(library.suggest_names(utts, None, {}), {})
+
+
 class Timing(unittest.TestCase):
     """Speaking time and pace are worked out from the clock times of a synthetic transcript."""
 

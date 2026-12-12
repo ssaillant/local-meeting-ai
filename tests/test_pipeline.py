@@ -313,7 +313,7 @@ class TitlesAndStructuredOutput(Base):
         doc = json.loads(self.run_cli("show-json", path)[1])
         self.assertEqual(doc["speakers"], ["You", "Dana Ops", "Speaker 3"])
         self.assertEqual(doc["utterances"][1]["speaker"], "Dana Ops")
-        self.assertEqual(doc["speaker_labels"][1], {"label": "Speaker 2", "name": "Dana Ops"})
+        self.assertEqual(doc["speaker_labels"][1], {"label": "Speaker 2", "name": "Dana Ops", "suggested": ""})
         self.assertFalse(any(i.get("speaker") == "Speaker 2" for i in doc["notes"]["items"]))
         self.assertNotIn("Speaker 2", doc["notes"]["discussion_md"] + doc["notes"]["summary_md"])
         self.assertEqual(Path(path).read_bytes(), raw)                       # transcript untouched

@@ -367,6 +367,9 @@ end-to-end run are in `docs/TEST_RESULTS.md`; a full sample output is in
 - **Names.** Where a remote speaker is introduced by name ("I invite Ms X of Y", "I am X from Y"),
   the transcript shows "X, Y · as introduced" at that point. It is taken from the words and
   checked against them, never from the voice, and the speaker label is kept.
+  Where a numbered voice ("Speaker 2") was introduced under one name only, that name is offered
+  next to its badge ("Mara Quill?"). Clicking opens the naming box with it filled in; nothing is
+  applied until you save, because the voice grouping can be wrong.
 - **Glossary.** `~/LocalMeetingAI/config/glossary.txt` holds `heard = meant` lines for terms the
   recogniser gets wrong. They are corrected on display and before notes are written.
 - **Summary.** An opening line, then one section per agenda item or presenter with one-line

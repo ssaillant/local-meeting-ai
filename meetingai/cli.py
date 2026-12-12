@@ -526,12 +526,14 @@ def cmd_show_json(cfg: Config, a) -> int:
     if notes is None and jobs and Path(jobs[0].get("notes_path", "")).is_file():
         notes_md = Path(jobs[0]["notes_path"]).read_text(encoding="utf-8")   # made before structured output existed
     names = library.speaker_names(cfg, sha256_file(path))
+    suggested = library.suggest_names(tr.utterances, (notes or {}).get("people"), names)
     doc = library.apply_names({
         "path": str(path), "meta": tr.meta, "speakers": list(tr.speakers), "warnings": list(tr.warnings),
         "utterances": [{"ts": u.ts, "speaker": u.speaker, "text": u.text} for u in tr.utterances],
         "notes": notes, "notes_markdown": notes_md,
         "models_done": models_done}, names)
-    doc["speaker_labels"] = [{"label": l, "name": names.get(l, "")} for l in tr.speakers if l != cleanup.ASIDE]
+    doc["speaker_labels"] = [{"label": l, "name": names.get(l, ""), "suggested": suggested.get(l, "")}
+                             for l in tr.speakers if l != cleanup.ASIDE]
     from . import timing
     doc["timing"] = timing.measure(raw, names)
     print(json.dumps(doc))
