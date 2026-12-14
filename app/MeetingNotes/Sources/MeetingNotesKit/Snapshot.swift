@@ -22,6 +22,12 @@ enum Snapshot {
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
         guard let lib = Engine.json(Library.self, ["list-json"]) else { print("list-json failed (\(Engine.lmaPath))"); return }
         let info = Engine.json(Info.self, ["info-json"])
+        // The selector reads this process's own preferences and the card reads the recorder's:
+        // make the selector show the model the card names.
+        if let info {
+            UserDefaults.standard.set(info.speech_model.contains("v2"), forKey: MeetingNotesUI.englishOnlyKey)
+        }
+        defer { UserDefaults.standard.removeObject(forKey: MeetingNotesUI.englishOnlyKey) }
         MainActor.assumeIsolated {
             let state = AppState()
             state.meetings = lib.meetings
