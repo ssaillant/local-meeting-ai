@@ -13,5 +13,7 @@
   "manage_server": true,
   "sandbox_server": true,
   "min_free_memory_percent": 15,
-  "retention_days": null
+  "retention_days": null,
+  "rename_transcripts": true,
+  "index_subjects": true
 }

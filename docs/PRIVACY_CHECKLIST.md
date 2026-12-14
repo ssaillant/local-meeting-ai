@@ -20,7 +20,7 @@ compliance; see `templates/` for editable working documents.
 | Original transcript preserved | A byte-identical read-only copy is stored in `originals/` before analysis; the source file is never modified. | Test `test_original_is_preserved_untouched_and_outputs_are_private`. |
 | No automatic deletion | Retention is "keep forever" by default. `lma retention` and `lma cleanup-temp` only list files and delete after you type `DELETE`. | Test `test_retention_lists_but_never_deletes_without_confirmation`. |
 | No meeting content in Git | Data folder is separate from the code; `.gitignore` blocks data folders and audio; no Git remote is configured. Only synthetic transcripts are in the repository. | `lma verify`. |
-| Capture is never automatic | HushScribe auto-record is off; `lma` never starts HushScribe. | `defaults read com.drcursor.hushscribe`; `lma verify`. |
+| Capture is not automatic unless you switch it on | Automatic capture is off by default and `lma` never starts HushScribe. If you turn it on in the recorder, Home shows "Auto-capture is on". | `defaults read com.drcursor.hushscribe`; `lma verify`. |
 | Sequential operation | `lma` refuses to load the LLM while a call is being captured or a transcript is being written, allows one run at a time, loads one model, and unloads it when finished. | Tests `test_capture_in_progress_blocks_summarization`, `test_model_is_unloaded_after_a_run`. |
 
 ## Residual storage: where meeting content can exist besides the transcript

@@ -24,8 +24,16 @@ test_log_redacts_anything_that_is_not_a_plain_token (test_core.LocalOnly) ... ok
 test_managed_server_environment_is_local_only_and_quiet (test_core.LocalOnly) ... ok
 test_no_third_party_or_network_modules_in_source (test_core.LocalOnly) ... ok
 test_non_loopback_host_is_rejected_by_config_and_client (test_core.LocalOnly) ... ok
+test_echo_is_removed_and_reported (test_core.LoudspeakerEcho) ... ok
+test_own_words_after_the_video_are_kept (test_core.LoudspeakerEcho) ... ok
 test_default_is_16k_and_single_model_single_request (test_core.MemoryConstraints) ... ok
 test_prompt_always_fits_the_context_window (test_core.MemoryConstraints) ... ok
+test_offered_only_when_clear (test_core.NameSuggestions) ... ok
+test_a_transcript_with_some_times_missing_is_estimated (test_core.Timing) ... ok
+test_empty_transcript (test_core.Timing) ... ok
+test_exact_times_from_the_recorder_are_used_as_they_are (test_core.Timing) ... ok
+test_meeting_gives_shares_not_parts (test_core.Timing) ... ok
+test_rehearsal_parts_pace_and_pauses (test_core.Timing) ... ok
 test_every_timestamp_in_file_is_preserved (test_core.TranscriptParsing) ... ok
 test_fixture_parses_with_timestamps_and_speakers (test_core.TranscriptParsing) ... ok
 test_incomplete_transcript_is_flagged (test_core.TranscriptParsing) ... ok
@@ -34,6 +42,7 @@ test_missing_stream_is_flagged (test_core.TranscriptParsing) ... ok
 test_multiline_utterance_and_real_name_labels_kept_verbatim (test_core.TranscriptParsing) ... ok
 test_rejects_empty_and_summary_and_non_transcript (test_core.TranscriptParsing) ... ok
 test_transcript_viewer_export_format_is_accepted (test_core.TranscriptParsing) ... ok
+test_archive_flag_round_trip_and_forget (test_pipeline.Archive) ... ok
 test_failed_job_is_recorded_and_retry_resumes_from_saved_sections (test_pipeline.DuplicatesAndRetries) ... ok
 test_force_and_other_model_produce_separate_outputs (test_pipeline.DuplicatesAndRetries) ... ok
 test_malformed_model_output_is_retried (test_pipeline.DuplicatesAndRetries) ... ok
@@ -50,22 +59,27 @@ test_long_transcript_uses_several_sections_and_requested_context (test_pipeline.
 test_notes_have_all_required_sections_in_order (test_pipeline.EndToEnd) ... ok
 test_original_is_preserved_untouched_and_outputs_are_private (test_pipeline.EndToEnd) ... ok
 test_output_limit_that_cannot_be_resolved_fails_cleanly (test_pipeline.EndToEnd) ... ok
-test_capture_in_progress_blocks_summarization (test_pipeline.ErrorsAndCli) ... ok
-test_cli_latest_all_status_notes (test_pipeline.ErrorsAndCli) ... ok
-test_invalid_file_fails_without_stopping_the_batch (test_pipeline.ErrorsAndCli) ... ok
-test_low_memory_blocks_summarization (test_pipeline.ErrorsAndCli) ... ok
-test_model_is_unloaded_after_a_run (test_pipeline.ErrorsAndCli) ... ok
-test_model_unavailable (test_pipeline.ErrorsAndCli) ... ok
-test_server_unavailable (test_pipeline.ErrorsAndCli) ... ok
-test_unfinished_transcript_is_refused (test_pipeline.ErrorsAndCli) ... ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+ok
+test_no_prompt_contains_a_glossary_term (test_pipeline.GlossaryStaysOutOfTheModel) ... ok
 test_all_traffic_goes_to_loopback_even_with_a_proxy_configured (test_pipeline.OfflineAndHygiene) ... ok
 test_log_and_job_registry_contain_no_meeting_content (test_pipeline.OfflineAndHygiene) ... ok
 test_privacy_report_runs_and_flags_synced_folder (test_pipeline.OfflineAndHygiene) ... ok
 test_processing_opens_no_non_loopback_socket (test_pipeline.OfflineAndHygiene) ... ok
 test_retention_lists_but_never_deletes_without_confirmation (test_pipeline.OfflineAndHygiene) ... ok
+test_deleted_notes_leave_the_index (test_pipeline.SubjectIndex) ... ok
+test_index_lists_verified_points_under_shared_headings (test_pipeline.SubjectIndex) ... ok
+ok
+test_rebuild_files_twice_and_offers_only_shared_headings_the_second_time (test_pipeline.SubjectIndex) ... ok
 test_descriptive_names_are_kept (test_pipeline.TitlesAndStructuredOutput) ... ok
 test_files_listed_for_deletion_and_forget_clears_records (test_pipeline.TitlesAndStructuredOutput) ... ok
-test_json_commands_for_the_app (test_pipeline.TitlesAndStructuredOutput) ... ok
+ok
 test_killed_run_is_not_shown_as_running_and_old_notes_stay_visible (test_pipeline.TitlesAndStructuredOutput) ... ok
 test_meeting_gets_a_title_and_generic_file_is_renamed (test_pipeline.TitlesAndStructuredOutput) ... ok
 test_rename_moves_transcript_and_notes_and_keeps_them_linked (test_pipeline.TitlesAndStructuredOutput) ... ok
@@ -75,6 +89,6 @@ test_structured_sidecar_matches_the_notes (test_pipeline.TitlesAndStructuredOutp
 test_title_cleaning (test_pipeline.TitlesAndStructuredOutput) ... ok
 
 ----------------------------------------------------------------------
-Ran 75 tests in 22.158s
+Ran 89 tests in 24.529s
 
 OK

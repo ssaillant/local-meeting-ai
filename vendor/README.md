@@ -17,10 +17,13 @@ which is where they are easiest to read:
 | Optional echo cancellation on the microphone | A call played aloud is not transcribed twice | not yet |
 | Choice between Parakeet v2 and v3 | English-only model avoids stray foreign-language lines | not yet |
 | Embed the Meeting Notes window | Makes recorder and notes one app | no, specific to this project |
+| Tell remote voices apart from sound kept in memory | "Them" becomes "Speaker 2", "Speaker 3" after the call; nothing is written to disk | not yet |
+| Close a system-audio stream opened after the capture was stopped | The purple recording indicator no longer stays on after a quick start and stop | not yet |
+| Write the exact start and length of each piece of speech | Timing without keeping audio | not yet |
 
-To regenerate the patch after changing the fork branch:
+To regenerate the patch after changing the build copy:
 
-    git -C vendor/hushscribe-src diff 51103f0 local-meeting-ai -- HushScribe/Package.swift HushScribe/Sources > vendor/hushscribe-local-meeting-ai.patch
+    git -C vendor/hushscribe-build diff 51103f0 HEAD > vendor/hushscribe-local-meeting-ai.patch
 
 Nothing from upstream is redistributed in binary form. The build reuses the
 icon and the precompiled `mlx.metallib` from a HushScribe.app you installed

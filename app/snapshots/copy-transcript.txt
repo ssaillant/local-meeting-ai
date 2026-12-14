@@ -48,10 +48,10 @@ Speaker 3 (14:09:01)
 I'm less sure. A pure developer burden with wide elicitation intervals means almost nobody can demonstrate compliance with confidence. I would prefer a rebuttable presumption: if the developer follows the documented protocol and reports the interval, compliance is presumed unless the authority shows a specific flaw.
 
 Speaker 2 (14:09:40)
-I think a rebuttable presumption is too generous. It rewards following a procedure rather than being safe. I'd rather have the developer burden with an explicit standard of evidence, for instance that the upper bound of the ninety percent interval is below the ceiling.
+I think a rebuttable presumption is too generous. It rewards following a procedure rather than being safe. I'd rather have the developer burden with an explicit standard of evidence, for instance that the upper bound of the 90% interval is below the ceiling.
 
 Speaker 3 (14:10:12)
-Using the upper bound of the ninety percent interval would be very conservative given how wide these intervals are in practice. I'm not opposed to it, but we would need to see what it does to a few worked examples before I could agree.
+Using the upper bound of the 90% interval would be very conservative given how wide these intervals are in practice. I'm not opposed to it, but we would need to see what it does to a few worked examples before I could agree.
 
 You (14:10:44)
 It sounds like we don't have agreement on the burden of proof question today. I suggest we park it and record both positions. Any objection to parking it?
@@ -108,13 +108,13 @@ You (14:16:08)
 Let's leave it open and flag it for the next session. Before we close, actions. I'll redraft the threshold section with the hybrid structure and circulate it by next Wednesday.
 
 Speaker 3 (14:16:33)
-I'll prepare three worked examples showing what the ninety percent upper bound rule does in practice, so we can decide the burden of proof question with numbers in front of us. I can have those by the twenty seventh.
+I'll prepare three worked examples showing what the 90% upper bound rule does in practice, so we can decide the burden of proof question with numbers in front of us. I can have those by the 27th.
 
 Speaker 2 (14:16:58)
 And I'll write up a one page note on how the tolerability bands are derived in the nuclear and aviation sectors, since we said the ceiling should come from that kind of argument. No fixed date from me, but before the next meeting.
 
 You (14:17:24)
-Thanks. One thing I did not quite catch earlier. Speaker 3, did you say the relative threshold should be set at ten percent over baseline or was that just an example?
+Thanks. One thing I did not quite catch earlier. Speaker 3, did you say the relative threshold should be set at 10% over baseline or was that just an example?
 
 Speaker 3 (14:17:41)
 That was just an illustration, not a proposed value. I don't think we should put any number on it until the worked the worked samples come elicit station back.

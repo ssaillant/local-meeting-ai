@@ -1,7 +1,7 @@
 # Hybrid Risk Thresholds and Burden of Proof — Analysis
 Wed 18 Nov · 14:02 · 22 min
 
-## How the discussion went
+## What it adds up to
 ### Absolute vs. Relative Risk Thresholds
 Speaker 2 argued that fixed absolute thresholds ensure consistency between assessors evaluating the same system, whereas relative thresholds obscure discretion within the choice of baseline [14:02:39 Speaker 2]. In response, Speaker 3 objected that absolute thresholds do not eliminate discretion but merely shift it to the elicitation protocol required to estimate probability and severity, noting that experts must still provide wide intervals regardless of the threshold type [14:03:18 Speaker 3]. Speaker 2 qualified this by asserting that elicitation protocols can be standardized through calibrated experts, documented aggregation rules, and full interval reporting, unlike the definition of a counterfactual baseline which remains difficult to standardize [14:03:52 Speaker 2].
 

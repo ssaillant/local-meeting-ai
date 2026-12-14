@@ -1,7 +1,6 @@
 # Hybrid Risk Thresholds and Burden of Proof — Summary
 Wed 18 Nov · 14:02 · 22 min
 
-## Key points
 *   The meeting focused on defining risk thresholds, baselines, and the burden of proof for system safety assessments, specifically debating the trade-offs between absolute and relative risk metrics [14:02:39 Speaker 2].
 *   A key line of argument concerned the "ratchet problem" of relative thresholds, where Speaker 2 argued that cumulative small steps could evade detection, while Speaker 3 countered that a hybrid model combining relative marginal risk tests with an independent absolute ceiling would solve this [14:05:21 Speaker 2; 14:05:55 Speaker 3].
 *   Significant disagreement arose regarding the burden of proof, with Speaker 2 insisting developers must bear the full burden to demonstrate compliance, whereas Speaker 3 proposed a rebuttable presumption to avoid the impracticality of wide elicitation intervals [14:08:37 Speaker 2; 14:09:01 Speaker 3].
@@ -47,4 +46,4 @@ Wed 18 Nov · 14:02 · 22 min
   “There was also the question of whether the indicators for the threshold should be capability based or outcome based. I don't think we've resolved that”
   ⚠ citation corrected from 14:15:01 to where the quote actually occurs
 
-Notes written by qwen3.5:9b on this Mac.
+Summary written by qwen3.5:9b on this Mac.

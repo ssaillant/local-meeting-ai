@@ -22,7 +22,9 @@ Mac. Each point cost time to find; none is specific to this code base.
   speaking to someone in the room, or loudspeaker echo), which a
   single-stream recorder cannot know. Those passages are kept out of the notes.
 - **Never keeping audio has a price.** Words lost at capture cannot be
-  recovered later, and post-call speaker separation is not possible.
+  recovered later. Telling the remote voices apart is still possible if the
+  call's sound is held in memory until the capture ends and then discarded
+  (about 115 MB an hour), but it cannot be redone afterwards.
 
 ## Notes from a small local model
 
